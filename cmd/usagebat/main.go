@@ -102,10 +102,15 @@ func main() {
 	foreground := flag.Bool("foreground", false, "run in the foreground and keep the terminal attached")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: usagebat [options]\n       usagebat install-app\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(),
+			"Usage: usagebat [options]\n       usagebat status [options] [service...]\n       usagebat install-app\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if flag.NArg() > 0 && flag.Arg(0) == "status" {
+		attachParentConsole()
+		os.Exit(runStatus(flag.Args()[1:]))
+	}
 	// Every mode below this point either prints and exits or hands the terminal
 	// back; only they need a console, and only they may have to go find one.
 	oneShot := *dump != "" || *notifyTest || *showVersion
@@ -298,6 +303,7 @@ func (a *app) currentConfig() *config.Config {
 }
 
 func (a *app) onReady() {
+	go a.serveStatus()
 	ticker := time.NewTicker(a.refreshInterval())
 	defer ticker.Stop()
 	for {
@@ -370,6 +376,7 @@ func (a *app) update() {
 	a.collections.Add(1)
 
 	a.recordHistory(cfg, snap, now)
+	a.publishStatus(cfg, snap, now)
 	a.startUpdateCheck(cfg, now)
 
 	if a.notifier == nil || a.notificationsUnavailable.Load() {

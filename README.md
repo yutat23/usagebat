@@ -168,6 +168,49 @@ Requests are throttled to one per `sources.cursor.minIntervalSeconds` (30 by def
 
 Install and sign in to `agy`, then launch usagebat. It reads Gemini's reported 5-hour and weekly quotas and reset times from `agy -p /usage --output-format json` when the CLI provides them. Authentication stays with the CLI. The tray normally uses the latest reading for up to five minutes, and **Refresh now** runs a fresh query immediately. `sources.antigravity.enabled` controls collection.
 
+## Checking usage from the command line
+
+`usagebat status` prints what is left on every account usagebat reads. It is meant for scripts and for coding agents checking their own headroom, or another agent's, before they start a long task. They get the answer from usagebat instead of running each CLI themselves.
+
+```sh
+usagebat status                 # every account, as text
+usagebat status claude          # one service: claude, codex, cursor or gemini
+usagebat status codex --json    # the same as JSON, for programs
+usagebat status --refresh       # read every service again first
+```
+
+```text
+usagebat 0.7.0 · as of 2026-12-05 16:20 +09:00 (just now)
+
+Claude Code [claude-code]
+  5h       100% left
+  weekly    43% left  resets 2026-12-10 08:59 +09:00 (in 4d16h)
+
+codex [codex:.codex-ffd3254b]
+  5h        94% left  resets 2026-12-05 16:46 +09:00 (in 26m)
+  weekly    99% left  resets 2026-12-12 11:46 +09:00 (in 6d19h)
+  banked resets: 2, earliest expires 2026-12-13 07:29 +09:00
+```
+
+The text is always in English and gives absolute times, so it reads the same whenever it is read. The JSON report has this shape:
+
+- `version`: the report layout.
+- `updatedAt`: when the figures were collected.
+- `origin`: where this copy came from (see below).
+- `accounts`: one entry per account. Each has an `id`, a `service`, a `name`, an `error` when its last read failed, and `limits`.
+- Each limit has a `window` (`5h`, `weekly` or `monthly`), `known`, `remainingPercent`, `usedPercent` and `resetsAt`.
+- Codex accounts can also carry `bankedResets`.
+
+The command answers in one of three ways, and `origin` says which:
+
+1. `app`: the running app answers at once over a local socket (`control.sock` beside the config file). With `--refresh`, it collects again first.
+2. `file`: if the app is not answering, the command returns the report the app last saved (`status.json` beside the config file), as long as it is recent.
+3. `direct`: otherwise the command reads the services itself, which can take a few seconds.
+
+The command exits with status 1 when it cannot produce a report, or when no account matches the services asked for.
+
+On macOS the command is the app's own binary, `~/Applications/usagebat.app/Contents/MacOS/usagebat`, or `usagebat` if you installed it with `go install`.
+
 ## Configuration
 
 Choose **Settings…** from the tray menu to edit the usual display, refresh,
@@ -277,7 +320,7 @@ The registration points to the app's current location. If you move the app or ex
 
 ## Privacy
 
-usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Notification state stores only a shortened hash of the profile, reset ID, and expiry—not the raw reset ID.
+usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Notification state stores only a shortened hash of the profile, reset ID, and expiry—not the raw reset ID. The latest figures are also kept in `status.json` beside the config file, readable only by you, for `usagebat status`. The socket it answers on is local to this machine and accepts no connections from the network.
 
 ## Troubleshooting
 

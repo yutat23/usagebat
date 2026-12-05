@@ -182,6 +182,36 @@ usagebat.exe -notify-test
 /Applications/usagebat.app/Contents/MacOS/usagebat -notify-test
 ```
 
+## コマンドラインから残量を確認する
+
+`usagebat status` は、usagebatが取得している全アカウントの残量を出力します。スクリプトやコーディングエージェントが、長い作業の前に自分や他のエージェントの残り使用量を確かめる用途を想定しています。各CLIを自分で実行しなくても、usagebatに聞けば答えが返ります。
+
+```sh
+usagebat status                 # 全アカウントをテキストで
+usagebat status claude          # サービスを指定（claude / codex / cursor / gemini）
+usagebat status codex --json    # 同じ内容をJSONで
+usagebat status --refresh       # 先に全サービスを取得し直す
+```
+
+テキストは常に英語です。時刻はタイムゾーン付きの絶対時刻なので、いつ読んでも同じ意味になります。JSONは次の形です。
+
+- `version`：レポートの形式の版
+- `updatedAt`：取得時刻
+- `origin`：どこから得た値か（下記）
+- `accounts`：アカウントごとの配列。各要素は `id`・`service`・`name`・`limits` を持ち、前回の取得に失敗していれば `error` も持ちます。
+- `limits` の各要素：`window`（`5h` / `weekly` / `monthly`）・`known`・`remainingPercent`・`usedPercent`・`resetsAt`
+- Codexのアカウントは `bankedResets` も持つことがあります。
+
+答え方は次の3通りで、どれだったかは `origin` に入ります。
+
+1. `app`：常駐中のアプリが、設定ファイルと同じ場所のローカルソケット（`control.sock`）ですぐに答えます。`--refresh` を付けると、取得し直してから答えます。
+2. `file`：アプリが応答しないときは、アプリが最後に保存したレポート（設定ファイルと同じ場所の `status.json`）が新しければ、それを返します。
+3. `direct`：どちらも使えないときは、コマンド自身が各サービスを取得します。数秒かかることがあります。
+
+レポートを作れなかったとき、または指定したサービスに当てはまるアカウントがないときは、終了コード1で終わります。
+
+macOSでは、アプリ本体の `~/Applications/usagebat.app/Contents/MacOS/usagebat`、または `go install` で入れた `usagebat` を使います。
+
 ## 設定
 
 トレイメニューの「設定…」から、表示、更新間隔、通知、履歴、更新確認、配色、Claude Code／Codexアカウントを設定できます。Cursorはアカウント設定を持たないため、この画面には現れません。変更内容は検証後に保存され、再起動せず反映されます。
@@ -220,7 +250,7 @@ usagebat.exe -notify-test
 
 ## プライバシー
 
-usagebatには分析サービスがなく、履歴や認証情報を外部へ送信しません。ローカルのCLI状態を読み、Codex CLIへ利用枠を問い合わせ、**Cursorの資格情報が存在する場合に限り**Cursorのダッシュボードへ自分のプラン利用状況を問い合わせます。そのトークンはOSの資格情報ストアから読むだけで、送信先はCursorのホストのみ、usagebatがディスクへ書き出すことはありません。認証はClaude Code・Codex・Cursorが管理します。通知の重複防止状態には、プロファイル・reset ID・期限から作った短いハッシュだけを保存し、生のreset IDは保存しません。
+usagebatには分析サービスがなく、履歴や認証情報を外部へ送信しません。ローカルのCLI状態を読み、Codex CLIへ利用枠を問い合わせ、**Cursorの資格情報が存在する場合に限り**Cursorのダッシュボードへ自分のプラン利用状況を問い合わせます。そのトークンはOSの資格情報ストアから読むだけで、送信先はCursorのホストのみ、usagebatがディスクへ書き出すことはありません。認証はClaude Code・Codex・Cursorが管理します。通知の重複防止状態には、プロファイル・reset ID・期限から作った短いハッシュだけを保存し、生のreset IDは保存しません。`usagebat status` 用に、最新の値を設定ファイルと同じ場所の `status.json` に保存します。このファイルは本人しか読めません。応答に使うソケットはこの端末内だけのもので、ネットワークからの接続は受け付けません。
 
 ## ソースからのビルド
 
