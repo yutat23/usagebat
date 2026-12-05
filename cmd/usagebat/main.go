@@ -157,6 +157,7 @@ func main() {
 	a.settings.Render = a.settingsPage
 	a.settings.RenderLight = a.settingsPageLight
 	a.settings.Activate = a.applySetting
+	a.settings.RenderChart = a.zoomChart
 	a.rebuild()
 
 	if *dump != "" {

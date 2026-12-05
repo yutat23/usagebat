@@ -298,6 +298,34 @@ figure.chart figcaption { margin-bottom: .45rem; font-size: .84rem; font-weight:
 figure.chart svg { display: block; width: 100%; height: auto; }
 figure.chart[data-hover] svg { cursor: crosshair; }
 .chart-summary { margin: .45rem 0 0; color: var(--dim); font-size: .78rem; }
+figure.chart figcaption { display: flex; align-items: center; gap: .5rem; }
+.zoom-button {
+  margin-left: auto; display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--dim); cursor: zoom-in;
+}
+figure.chart .zoom-button svg { width: 14px; height: 14px; }
+.zoom-button:hover { background: var(--hover); color: var(--fg); }
+.zoom-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+figure.chart.zoomable { cursor: zoom-in; }
+/* The enlarged chart opens over the page; Escape, the close button or a click
+   outside it closes it again. */
+dialog.zoom {
+  width: min(64rem, calc(100vw - 2.5rem)); max-height: calc(100vh - 2.5rem); padding: 0;
+  border: 0; border-radius: 14px; background: var(--panel); color: var(--fg);
+  box-shadow: 0 24px 60px rgb(0 0 0 / .35);
+}
+dialog.zoom::backdrop { background: rgb(0 0 0 / .45); }
+dialog.zoom .zoom-close {
+  position: absolute; top: .6rem; right: .6rem; z-index: 1; display: grid; place-items: center;
+  width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--dim); font-size: 1.25rem; line-height: 1; cursor: pointer;
+}
+dialog.zoom .zoom-close:hover { background: var(--hover); color: var(--fg); }
+dialog.zoom figure.chart { padding: 1.1rem 1.4rem 1.3rem; box-shadow: none; border-radius: 0; }
+dialog.zoom figure.chart figcaption { padding-right: 2.5rem; font-size: 1rem; }
+dialog.zoom figure.chart svg { max-height: calc(100vh - 12rem); }
+dialog.zoom .zoomed-activity svg { max-width: 40rem; margin-inline: auto; }
+dialog.zoom .zoom-wait { padding: 3rem; color: var(--dim); text-align: center; }
 .chart-cross, .chart-dot, .chart-cell { position: absolute; pointer-events: none; display: none; }
 .chart-cross { border-left: 1px solid var(--accent); opacity: .45; }
 .chart-dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
@@ -347,7 +375,7 @@ body.busy { cursor: progress; }
 <div class="app">
   <nav class="sidebar" aria-label="{{.SettingsLabel}}"
        data-saved-label="{{.SavedLabel}}" data-save-error-label="{{.SaveErrorLabel}}"
-       data-session-ended-label="{{.SessionEndedLabel}}">
+       data-session-ended-label="{{.SessionEndedLabel}}"{{if .CloseLabel}} data-close-label="{{.CloseLabel}}"{{end}}>
     <div class="brand">
       {{if .Mascot}}<span class="mascot" aria-hidden="true">{{.Mascot}}</span>{{end}}
       <span class="brand-text"><span class="brand-name">{{.Title}}</span>{{if .Version}}<span class="brand-version">{{.Version}}</span>{{end}}</span>
@@ -542,8 +570,8 @@ body.busy { cursor: progress; }
 
 {{define "tile"}}
   {{if eq .Kind 4}}
-    <figure class="chart"{{if .Hover}} data-hover="{{.Hover}}" tabindex="0"{{end}}>
-      {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
+    <figure class="chart{{if .Zoom}} zoomable{{end}}"{{if .Hover}} data-hover="{{.Hover}}" tabindex="0"{{end}}{{if .Zoom}} data-zoom="{{.Zoom}}"{{end}}>
+      {{if or .Label .Zoom}}<figcaption>{{.Label}}{{if .Zoom}}<button class="zoom-button" type="button" aria-label="{{.ZoomLabel}}" title="{{.ZoomLabel}}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{{end}}</figcaption>{{end}}
       {{.SVG}}
       {{if .Detail}}<p class="chart-summary">{{.Detail}}</p>{{end}}
     </figure>
@@ -579,3 +607,10 @@ body.busy { cursor: progress; }
     <div class="card">{{template "row" .}}</div>
   {{end}}
 {{end}}
+
+{{/* One chart drawn large, sent on its own for the zoom dialog. */}}
+{{define "zoomed"}}<figure class="chart zoomed{{if .Group}} zoomed-{{.Group}}{{end}}"{{if .Hover}} data-hover="{{.Hover}}" tabindex="0"{{end}}>
+  {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
+  {{.SVG}}
+  {{if .Detail}}<p class="chart-summary">{{.Detail}}</p>{{end}}
+</figure>{{end}}

@@ -27,14 +27,8 @@ func Mascot(label string) template.HTML {
 	return template.HTML(`<span class="only-light">` + light + `</span><span class="only-dark">` + dark + `</span>`)
 }
 
-func (s *Server) renderPage(w http.ResponseWriter, render func() Page) {
-	page := Page{}
-	if render != nil {
-		page = render()
-	}
-	if page.Lang == "" {
-		page.Lang = "en"
-	}
+// htmlHeaders are sent with everything served as HTML.
+func htmlHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// The page is built from local state and never embeds anything remote. The
 	// only script it may run is the one this server serves: no inline handlers,
@@ -44,6 +38,26 @@ func (s *Server) renderPage(w http.ResponseWriter, render func() Page) {
 			"style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
+// renderChart sends one enlarged chart, as the figure the script puts in
+// its dialog.
+func (s *Server) renderChart(w http.ResponseWriter, row Row) {
+	htmlHeaders(w)
+	if err := pageTemplate.ExecuteTemplate(w, "zoomed", row); err != nil {
+		log.Printf("settings chart: %v", err)
+	}
+}
+
+func (s *Server) renderPage(w http.ResponseWriter, render func() Page) {
+	page := Page{}
+	if render != nil {
+		page = render()
+	}
+	if page.Lang == "" {
+		page.Lang = "en"
+	}
+	htmlHeaders(w)
 
 	if err := pageTemplate.Execute(w, page); err != nil {
 		// The response is already partly written by now, so there is nothing

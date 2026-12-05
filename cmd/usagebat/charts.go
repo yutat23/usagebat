@@ -212,43 +212,43 @@ func chartTools(cfg *config.Config, p i18n.Printer) []webui.Row {
 	return []webui.Row{periods, ranges}
 }
 
-// chartSections builds the usage charts from recorded history.
+// The three kinds of chart, which are also the overview's chart sections.
+const (
+	chartHeadroom = "remaining"
+	chartTokens   = "tokens"
+	chartActivity = "activity"
+)
+
+// chartSpec is one chart the overview can draw, at any size: the grid draws
+// it small, and clicking it draws it again large.
+type chartSpec struct {
+	id, label, summary string
+	draw               func(render.ChartOptions) render.Chart
+}
+
+// chartSpecs reads the history and lists every chart it supports, by kind.
+// When there are none, why is the message key saying so.
 //
 // Reading the file happens per page load rather than on a timer: the settings
 // screen is opened occasionally, and holding a week of samples in memory for a
 // process that runs for weeks would cost more than the read.
-func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) []webui.Section {
+func (a *app) chartSpecs(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) (map[string][]chartSpec, string) {
 	days, windows := cfg.OverviewSettings()
 	recording := cfg.HistorySettings()
-	heading := p.T("chartRemaining")
-	pending := func(key string) []webui.Section {
-		return []webui.Section{{
-			Title: heading, Grid: true, Tools: chartTools(cfg, p),
-			Rows: []webui.Row{{Label: p.T(key), Kind: webui.KindText}},
-		}}
-	}
 	if a.recorder == nil || !recording.Enabled {
-		return pending("chartsHistoryOff")
+		return nil, "chartsHistoryOff"
 	}
 	samples, err := a.recorder.Load(now.Add(-time.Duration(days)*24*time.Hour), now)
 	if err != nil {
 		log.Printf("history: %v", err)
 	}
 	if len(samples) < 2 {
-		return pending("chartsPending")
+		return nil, "chartsPending"
 	}
 	all := chartSeries(cfg, snap, samples, windows)
 	if len(all) == 0 {
-		return pending("chartsNoSeries")
+		return nil, "chartsNoSeries"
 	}
-
-	// The page follows the browser's theme, so the charts have to as well. A
-	// page served to a dark browser with light charts looks broken, and the
-	// server cannot know which it is — so both are drawn and CSS picks.
-	remaining := webui.Section{Title: heading}
-	var tokens, activity webui.Section
-	tokens.Title = p.T("chartTokens")
-	activity.Title = p.T("chartActivity") + " — " + p.T("chartActivityUnit")
 
 	// One colour scale for every heatmap, so a dark cell means the same
 	// amount whichever service it belongs to.
@@ -267,30 +267,36 @@ func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.T
 		gap = time.Hour
 	}
 
+	specs := map[string][]chartSpec{}
+	add := func(kind string, series history.Series, label, summary string, draw func(render.ChartOptions) render.Chart) {
+		specs[kind] = append(specs[kind], chartSpec{
+			id: kind + ":" + string(series.Window) + ":" + series.Source, label: label, summary: summary, draw: draw,
+		})
+	}
 	for i, series := range all {
 		label := seriesLabel(series, snap, p)
 		family := sourceFamily(series.Source)
 		if points := history.Remaining(samples, series); len(points) > 1 {
-			remaining.Rows = append(remaining.Rows, chartRow(label, func(o render.ChartOptions) render.Chart {
+			add(chartHeadroom, series, label, remainingSummary(points, p), func(o render.ChartOptions) render.Chart {
 				o.FormatHover = p.ChartRemainingHover
 				o.Gap = gap
 				return render.RemainingChart(points, o)
-			}, cfg, p, label, remainingSummary(points, p)))
+			})
 		}
 		// A provider that reports no tokens would otherwise get an empty frame
 		// saying so, which takes as much room as a real chart and says less.
 		if points := history.TokenUsage(samples, series); consumed(points) {
-			tokens.Rows = append(tokens.Rows, chartRow(label, func(o render.ChartOptions) render.Chart {
+			add(chartTokens, series, label, tokensSummary(points, p), func(o render.ChartOptions) render.Chart {
 				o.FormatHover = func(at time.Time, v float64) string {
 					return p.ChartTokensHover(at, render.FormatCount(v))
 				}
 				o.Service = family
 				return render.UsageChart(points, o)
-			}, cfg, p, label, tokensSummary(points, p)))
+			})
 		}
 		if heat := heats[i]; heat.Max() > 0 {
 			observed := history.Observed(samples, series, time.Local)
-			activity.Rows = append(activity.Rows, chartRow(label, func(o render.ChartOptions) render.Chart {
+			add(chartActivity, series, label, heatSummary(heat, p), func(o render.ChartOptions) render.Chart {
 				o.Width, o.Height = 0, 0 // the heatmap sizes itself
 				o.Service = family
 				o.HeatPeak = peak
@@ -304,16 +310,40 @@ func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.T
 					return p.ChartHeatHover(days[day], hour, percent, observed[day][hour] > 0)
 				}
 				return render.ActivityChart(heat, o)
-			}, cfg, p, label, heatSummary(heat, p)))
+			})
 		}
 	}
-	activity.Note = p.T("chartActivityHelp")
-	tokens.Note = p.T("chartTokensHelp")
+	return specs, ""
+}
 
-	sections := []webui.Section{}
-	for _, section := range []webui.Section{remaining, tokens, activity} {
+// chartSections lays the charts out in the overview: headroom, then tokens,
+// then activity, each a grid of small charts.
+func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) []webui.Section {
+	pending := func(key string) []webui.Section {
+		return []webui.Section{{
+			Title: p.T("chartRemaining"), Grid: true, Tools: chartTools(cfg, p),
+			Rows: []webui.Row{{Label: p.T(key), Kind: webui.KindText}},
+		}}
+	}
+	specs, why := a.chartSpecs(cfg, snap, now, p)
+	if why != "" {
+		return pending(why)
+	}
+
+	// The page follows the browser's theme, so the charts have to as well. A
+	// page served to a dark browser with light charts looks broken, and the
+	// server cannot know which it is — so both are drawn and CSS picks.
+	var sections []webui.Section
+	for _, kind := range []struct{ id, note string }{
+		{chartHeadroom, ""}, {chartTokens, p.T("chartTokensHelp")}, {chartActivity, p.T("chartActivityHelp")},
+	} {
+		section := webui.Section{Title: chartTitle(kind.id, p), Note: kind.note, Grid: true}
+		for _, spec := range specs[kind.id] {
+			row := chartRow(spec, chartW, chartH, cfg, p)
+			row.Zoom, row.ZoomLabel = spec.id, fmt.Sprintf(p.T("chartEnlarge"), spec.label)
+			section.Rows = append(section.Rows, row)
+		}
 		if len(section.Rows) > 0 {
-			section.Grid = true
 			sections = append(sections, section)
 		}
 	}
@@ -322,6 +352,49 @@ func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.T
 	}
 	sections[0].Tools = chartTools(cfg, p)
 	return sections
+}
+
+// chartTitle names a kind of chart.
+func chartTitle(kind string, p i18n.Printer) string {
+	switch kind {
+	case chartTokens:
+		return p.T("chartTokens")
+	case chartActivity:
+		return p.T("chartActivity") + " — " + p.T("chartActivityUnit")
+	}
+	return p.T("chartRemaining")
+}
+
+// Enlarged charts are drawn on a bigger canvas rather than scaled up, so the
+// lines gain detail while the labels keep their size. The heatmap has a fixed
+// grid and is only scaled.
+const (
+	zoomW = 880
+	zoomH = 320
+)
+
+// zoomChart draws one chart of the overview large, for the dialog that opens
+// when it is clicked.
+func (a *app) zoomChart(id string) (webui.Row, bool) {
+	cfg := a.currentConfig()
+	snap := a.snap.Load()
+	if snap == nil {
+		snap = &model.Snapshot{}
+	}
+	p := i18n.New(cfg.LanguageSetting())
+	specs, _ := a.chartSpecs(cfg, snap, time.Now(), p)
+	kind, _, _ := strings.Cut(id, ":")
+	for _, spec := range specs[kind] {
+		if spec.id == id {
+			row := chartRow(spec, zoomW, zoomH, cfg, p)
+			// Alone in its dialog, the chart says what kind it is: the
+			// section title that named it is not there.
+			row.Label = chartTitle(kind, p) + " · " + spec.label
+			row.Group = kind
+			return row, true
+		}
+	}
+	return webui.Row{}, false
 }
 
 // consumed reports whether a series has anything worth plotting.
@@ -377,9 +450,7 @@ func heatSummary(heat history.Heatmap, p i18n.Printer) string {
 // chartRow renders one chart for both themes. Only one is ever visible: the
 // page's media query hides the other, which is how a server that cannot see
 // the browser's theme still matches it.
-func chartRow(caption string, draw func(render.ChartOptions) render.Chart,
-	cfg *config.Config, p i18n.Printer, label, summary string) webui.Row {
-
+func chartRow(spec chartSpec, width, height float64, cfg *config.Config, p i18n.Printer) webui.Row {
 	var markup strings.Builder
 	var hover render.Hover
 	for _, dark := range []bool{false, true} {
@@ -387,12 +458,12 @@ func chartRow(caption string, draw func(render.ChartOptions) render.Chart,
 		if dark {
 			class = "only-dark"
 		}
-		chart := draw(render.ChartOptions{
+		chart := spec.draw(render.ChartOptions{
 			Palette:  render.PaletteFrom(cfg.Palette(), dark),
 			Dark:     dark,
-			Width:    chartW,
-			Height:   chartH,
-			Label:    label + ". " + summary,
+			Width:    width,
+			Height:   height,
+			Label:    spec.label + ". " + spec.summary,
 			Weekdays: p.Weekdays(),
 			Empty:    p.T("chartNoData"),
 		})
@@ -408,9 +479,9 @@ func chartRow(caption string, draw func(render.ChartOptions) render.Chart,
 		}
 	}
 	return webui.Row{
-		Label:  caption,
+		Label:  spec.label,
 		Kind:   webui.KindChart,
-		Detail: summary,
+		Detail: spec.summary,
 		// The markup is built here from rendered charts; nothing in it comes
 		// from anywhere a user could reach.
 		SVG:   template.HTML(markup.String()),
