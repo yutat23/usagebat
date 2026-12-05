@@ -339,6 +339,7 @@ func (p *Provider) runAndStore(now time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		time.Duration(p.cfg.UsageCommand.TimeoutSeconds)*time.Second)
 	defer cancel()
+	started := time.Now()
 
 	// An auto profile must behave exactly like invoking `claude` in the user's
 	// shell. In particular, do not turn the implicit standard location into an
@@ -351,12 +352,51 @@ func (p *Provider) runAndStore(now time.Time) error {
 		p.resolvedPath = ""
 		return err
 	}
-	parsed := parseUsage(text, now)
+	parsed := mergeReadings(p.cacheWrittenSince(started), parseUsage(text, now))
 	if len(parsed) == 0 {
 		return fmt.Errorf("no limits recognised in /usage output")
 	}
 	p.reported, p.reportedAt = parsed, now
 	return nil
+}
+
+// cacheWriteSlack allows for the cache's millisecond timestamp and this
+// process's clock reading disagreeing by a little.
+const cacheWriteSlack = 2 * time.Second
+
+// cacheWrittenSince returns the usage cache if the CLI rewrote it after
+// started, which current releases do while answering /usage.
+//
+// That cache is structured JSON, where the /usage text is prose meant for a
+// person and is matched with regular expressions, so a fresh cache is the
+// sturdier reading of the same answer. An older cache is not that answer.
+func (p *Provider) cacheWrittenSince(started time.Time) map[model.Window]model.WindowStatus {
+	now := time.Now()
+	cached, age, _, err := p.collectCached(now)
+	if err != nil || age > now.Sub(started)+cacheWriteSlack {
+		return nil
+	}
+	return cached
+}
+
+// mergeReadings combines the two forms one /usage run reports in. Where both
+// cover a window, the fuller one is kept: the text can list a model-specific
+// weekly limit the cache leaves out, and the tighter limit is the one that
+// actually stops the user, as parseUsage already decides between buckets.
+func mergeReadings(cached, text map[model.Window]model.WindowStatus) map[model.Window]model.WindowStatus {
+	if len(cached) == 0 {
+		return text
+	}
+	out := make(map[model.Window]model.WindowStatus, len(cached)+len(text))
+	for w, st := range cached {
+		out[w] = st
+	}
+	for w, st := range text {
+		if prev, ok := out[w]; !ok || st.UsedPercent > prev.UsedPercent {
+			out[w] = st
+		}
+	}
+	return out
 }
 
 func (p *Provider) usageCommandConfigDir() string {
