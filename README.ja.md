@@ -38,9 +38,9 @@ Windowsのトレイアイコンは正方形に固定されています。既定�
 
 | 環境 | ファイル |
 |---|---|
-| macOS（Apple Silicon / Intel） | `usagebat_0.7.2_macOS_universal.zip` |
-| Windows Intel / AMD | `usagebat_0.7.2_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.7.2_windows_arm64.zip` |
+| macOS（Apple Silicon / Intel） | `usagebat_0.7.3_macOS_universal.zip` |
+| Windows Intel / AMD | `usagebat_0.7.3_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.7.3_windows_arm64.zip` |
 
 Claude Code・Codex・Cursor CLI（`agent login`）・[Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）のいずれかがインストールされ、ログイン済みである必要があります。
 
@@ -259,7 +259,7 @@ macOSでは、アプリ本体の `~/Applications/usagebat.app/Contents/MacOS/usa
 
 macOSではアプリ本体（`~/Applications/usagebat.app` など）をその場で入れ替えます。Windowsでは `usagebat.exe` を入れ替え、古いファイルは次回起動時に削除します。失敗した場合は今のまま動き続け、理由を設定ページに表示します。
 
-バージョンを持たないソースビルドは自分自身を入れ替えられないため、代わりにリリースページへのリンクを表示します。0.7.1以前には自動アップデート機能がないため、0.7.2へは手動で更新してください。0.7.2以降はメニューからアップデートできます。
+バージョンを持たないソースビルドは自分自身を入れ替えられないため、代わりにリリースページへのリンクを表示します。0.7.1以前には自動アップデート機能がないため、0.7.3へは手動で更新してください。0.7.3以降はメニューからアップデートできます。
 
 ## プライバシー
 
@@ -270,7 +270,7 @@ usagebatには分析サービスがなく、履歴や認証情報を外部へ送
 Go 1.25以降が必要です。
 
 ```sh
-go install github.com/yutat23/usagebat/cmd/usagebat@v0.7.2
+go install github.com/yutat23/usagebat/cmd/usagebat@v0.7.3
 ```
 
 通常のデスクトップ利用には、macOSの`.app`やWindows GUIサブシステム設定を含むRelease版を推奨します。
