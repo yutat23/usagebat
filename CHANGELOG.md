@@ -4,6 +4,15 @@
 
 - Refreshes now ask every service at once instead of one after another, so a refresh takes as long as the slowest service rather than all of them combined, and the figures that are ready are shown while a slow one is still answering.
 - Claude Code's `/usage` check now runs without starting your MCP servers, roughly halving its time, and reads the structured usage cache that the check rewrites alongside its text output.
+- The settings page now says what happened: a refused change is explained in your language and nothing is saved, actions confirm what they did, and clicks made while a save is in progress are queued instead of dropped.
+- Services can be reordered, and each can be switched off entirely; the order applies to the icon, the menu, and the charts. Accounts of one service can be shown in the icon individually.
+- Periods a service never reports are no longer offered, automatic selection says which period it picked, and Windows-only options are hidden on macOS, which gains a menu bar icon size.
+- The overview starts with a card per account — remaining, reset time, last reading, and what to do about an error such as a Cursor sign-in — and has its own range and period choices, independent of the icon.
+- Charts: headroom lines break across gaps in the record, token columns stand at their real time in the service's colour, heatmaps share one scale and mark hours with no record, and every chart carries a written summary.
+- The Accounts tab offers detected profile directories, checks a path before adding it, shows each account's state, and holds the Claude and Codex CLI paths and timeouts.
+- Alerts & data locks fields whose switch is off, can send a test notification, shows the history file and can delete it, and reports update checks as checking, failed, or last checked, with a check-now button.
+- Appearance previews the icon in both themes, edits colours as hex, restores a theme's defaults, and warns when the figures would be hard to read on a fill.
+- The warning colour can no longer be set below the critical one, and charts change colour exactly where the battery does.
 
 ## 0.6.3 — 2026-11-27
 

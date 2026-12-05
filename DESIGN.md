@@ -469,6 +469,26 @@ internal/tray/                   Backend インタフェース + darwin(cgo) / w
 通知済み状態は同じディレクトリの `state.json` に分離して保存する。reset IDそのものは保存せず、
 プロファイル・reset ID・期限から作った短いハッシュと通知済み閾値だけを保持する。
 
+### 5.5.1 設定画面
+
+設定画面はローカルのWebページ（127.0.0.1、トークン→Cookie）で、タブは5つ。
+
+- **概要**: サービス・アカウントごとの現在の残量・リセット・最終取得時刻・エラーと復旧方法、
+  今すぐ更新。グラフは `overview` の範囲と期間で、記録のある全系列をサービス順に描く。
+  残量線は記録の空白（記録間隔の4倍か1時間の長い方）で切り、ヒートマップは全サービス共通の尺度で、
+  記録のない時間帯は枠だけのマスにする。
+- **一般**: サービスごとに「取得する」「アイコンに表示」（アカウント別も）、自動／手動の期間選択、
+  並び替え。取得を1つ以上、アイコンを1サービス以上残す。報告のない期間は選択肢に出さない。
+- **アカウント**: `~/.claude-*` と使用済みの `~/.codex-*` を候補として提示し、ワンクリックで追加。
+  パスは存在・重複・（Codexは）sessionsの有無を確認してから保存する。CLIパスとタイムアウトもここ。
+  CursorのAPIキーは設定ファイル専用で、画面には設定の有無しか出さない。
+- **通知とデータ**: 親スイッチがオフの間は配下の入力を無効化。テスト通知、履歴ファイルの場所・サイズ・削除、
+  更新確認の状態（確認中・失敗・最終確認）と今すぐ確認。
+- **外観**: ライト／ダーク両方のアイコンプレビュー、HEX入力、既定に戻す、塗りつぶし上の文字のコントラスト。
+
+変更は一件ずつ順に送り、拒否は理由（`config.Problem`）を表示言語で返す。グラフを変えない変更では
+グラフを除いた軽いページを取り直し、プロバイダの再構築は取得設定が変わったときだけ行う。
+
 ### 5.6 banked reset期限通知
 
 - Codex app-serverの `account/rateLimits/read` が返す所持数を正とし、明細で分かる最短期限を対象にする
@@ -499,10 +519,12 @@ internal/tray/                   Backend インタフェース + darwin(cgo) / w
 
 ```jsonc
 {
-  "version": 10,
+  "version": 11,
   "language": "auto",              // auto | en | ja
   "displayMode": "both",           // both | battery | percent
   "displaySources": ["claude-code", "codex", "cursor", "antigravity"],
+  // アイコン・メニュー・概要グラフでのサービスの並び順
+  "serviceOrder": ["claude-code", "codex", "cursor", "antigravity"],
   "displayLimits": {
     "claude-code": { "autoShortest": true, "windows": ["5h"] },
     "codex": { "autoShortest": true, "windows": ["5h"] },
@@ -541,6 +563,8 @@ internal/tray/                   Backend インタフェース + darwin(cgo) / w
   },
   "updateCheck": { "enabled": false, "intervalHours": 24 },
   "history": { "enabled": true, "intervalMinutes": 5, "retentionDays": 30 },
+  // 概要タブのグラフ。アイコンの選択とは独立（アイコンは監視対象、グラフは振り返り）
+  "overview": { "rangeDays": 7, "windows": ["5h", "weekly", "monthly"] },
   "sources": {
     "claudeCode": {
       "enabled": true,
