@@ -101,6 +101,8 @@ type Row struct {
 	Disabled bool
 	// Warn marks a KindStatus row that needs attention.
 	Warn bool
+	// Lines are a KindStatus row's readings, one per line, under its label.
+	Lines []string
 }
 
 // Section is a titled block of rows.
@@ -112,6 +114,8 @@ type Section struct {
 	// Category groups settings into one navigable panel.
 	CategoryID    string
 	CategoryTitle string
+	// Note explains the section under its title.
+	Note string
 	// Grid flows the rows as tiles rather than a list, which is what lets
 	// several charts share a row instead of each taking the full width.
 	Grid bool

@@ -193,7 +193,7 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 		ChartsDeferred:    !withCharts,
 	}
 	if withCharts {
-		page.Sections = a.chartSections(cfg, snap, p)
+		page.Sections = a.overviewSections(cfg, snap, p, f)
 	}
 	add := func(categoryID, categoryTitle string, s webui.Section) {
 		if len(s.Rows) > 0 {

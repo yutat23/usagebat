@@ -8,6 +8,7 @@ import (
 
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/history"
+	"github.com/yutat23/usagebat/internal/i18n"
 	"github.com/yutat23/usagebat/internal/model"
 	"github.com/yutat23/usagebat/internal/provider"
 	"github.com/yutat23/usagebat/internal/tray"
@@ -89,17 +90,22 @@ func TestPageWithoutHistoryExplainsItself(t *testing.T) {
 	a := recordedApp(t)
 	a.cfg.History.Enabled = false
 
+	explained := false
 	for _, section := range a.settingsPage().Sections {
 		for _, row := range section.Rows {
 			if row.Kind == webui.KindChart {
 				t.Fatalf("charts drawn while recording is off: %q", row.Label)
 			}
+			explained = explained || row.Label == i18n.New("auto").T("chartsHistoryOff")
 		}
+	}
+	if !explained {
+		t.Error("the page does not say the charts need history turned on")
 	}
 }
 
-// Charts and settings share one screen but remain separate groups: charts use
-// the full-width area and settings flow as cards below them.
+// Charts and settings share one screen but remain separate groups: the
+// overview tiles its cards and charts, and settings stay in their tabs.
 func TestChartsAndSettingsAreSeparateAreas(t *testing.T) {
 	page := recordedApp(t).settingsPage()
 
@@ -109,12 +115,14 @@ func TestChartsAndSettingsAreSeparateAreas(t *testing.T) {
 			if row.Kind == webui.KindChart {
 				charts++
 			}
-			if row.ID != "" {
+			// The overview carries only what controls the overview itself.
+			if row.ID != "" && row.ID != idRefresh && row.ID != "setting:overview.rangeDays" &&
+				!strings.HasPrefix(row.ID, idOverviewWindowPfx) {
 				t.Errorf("setting %q is in the chart column", row.ID)
 			}
 		}
-		if !section.Grid {
-			t.Errorf("chart section %q does not tile", section.Title)
+		if row := section.Rows[0]; (row.Kind == webui.KindChart || row.Kind == webui.KindStatus) && !section.Grid {
+			t.Errorf("section %q does not tile", section.Title)
 		}
 	}
 	for _, section := range page.Aside() {
@@ -440,5 +448,63 @@ func TestPeriodRowsExplainWhatTheyCannotDo(t *testing.T) {
 		if row.ID == idLimitPfx+model.SourceClaudeCode+":5h" && (!row.Disabled || row.Detail == "") {
 			t.Errorf("the only period picked should be locked with a reason: %+v", row)
 		}
+	}
+}
+
+// The charts come in the user's service order, and in the same order on every
+// load: they used to follow map iteration and shuffle between reloads.
+func TestChartSeriesFollowTheServiceOrder(t *testing.T) {
+	cfg := config.Default()
+	cfg.ServiceOrder = []string{model.SourceCodex, model.SourceClaudeCode, model.SourceCursor, model.SourceAntigravity}
+	snap := &model.Snapshot{Sources: []model.SourceStatus{
+		{ID: model.SourceClaudeCode}, {ID: "codex:b"}, {ID: "codex:a"},
+	}}
+	entries := []history.Entry{
+		{Source: model.SourceClaudeCode, Window: model.WindowWeekly},
+		{Source: model.SourceClaudeCode, Window: model.Window5h},
+		{Source: "codex:a", Window: model.Window5h},
+		{Source: "codex:b", Window: model.Window5h},
+		{Source: model.SourceCodex, Window: model.WindowMonthly}, // not a chosen period
+	}
+	samples := []history.Sample{{At: 1, Entries: entries}}
+	windows := []model.Window{model.Window5h, model.WindowWeekly}
+
+	want := []string{"codex:b/5h", "codex:a/5h", "claude-code/5h", "claude-code/weekly"}
+	for run := 0; run < 20; run++ {
+		var got []string
+		for _, s := range chartSeries(cfg, snap, samples, windows) {
+			got = append(got, s.Source+"/"+string(s.Window))
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Fatalf("series = %v, want %v", got, want)
+		}
+	}
+}
+
+// Every account gets a card saying where it stands, including one still being
+// read and one that failed, with what to do about a sign-in problem.
+func TestStatusCardsCoverEveryAccount(t *testing.T) {
+	a := recordedApp(t)
+	a.cfg.Language = "en"
+	a.snap.Store(&model.Snapshot{Sources: []model.SourceStatus{
+		{ID: model.SourceClaudeCode, Name: "Claude Code", UpdatedAt: time.Now(),
+			Windows: map[model.Window]model.WindowStatus{model.Window5h: {Known: true, UsedPercent: 38}}},
+		{ID: model.SourceCursor, Name: "Cursor", Err: "not logged in"},
+		{ID: model.SourceCodex, Name: "Codex", Pending: true},
+	}})
+	cards := map[string]webui.Row{}
+	for _, row := range a.settingsPage().Main()[0].Rows {
+		if row.Kind == webui.KindStatus {
+			cards[row.Label] = row
+		}
+	}
+	if got := cards["Claude Code"].Lines; len(got) != 1 || !strings.Contains(got[0], "62% left") {
+		t.Errorf("Claude card = %v", got)
+	}
+	if c := cards["Cursor"]; !c.Warn || len(c.Lines) < 2 || !strings.Contains(c.Lines[1], "agent login") {
+		t.Errorf("Cursor card = %+v, want a warning with the sign-in remedy", c)
+	}
+	if got := cards["Codex"].Lines; len(got) != 1 || got[0] != "Fetching…" {
+		t.Errorf("Codex card = %v", got)
 	}
 }

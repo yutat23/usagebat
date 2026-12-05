@@ -49,7 +49,7 @@ type HoverPoint struct {
 // Layout, in viewBox units. The page renders the chart at roughly this size,
 // so they are also approximately pixels.
 const (
-	chartPadLeft   = 30
+	chartPadLeft   = 36 // "100%" at the chart's font size
 	chartPadRight  = 8
 	chartPadTop    = 10
 	chartPadBottom = 18
@@ -80,6 +80,35 @@ type ChartOptions struct {
 	FormatHover func(at time.Time, value float64) string
 	// FormatHeat names one heatmap cell. Nil skips the readout.
 	FormatHeat func(weekday, hour int, value float64) string
+	// Service picks the accent of the token columns and the heatmap, so a
+	// chart is drawn in the colour its service has in the icon. Empty uses
+	// the Claude colour.
+	Service string
+	// Gap breaks the headroom line wherever two samples are further apart:
+	// nothing was recorded in between (the machine slept, or the app was
+	// closed), and a straight line across would invent a reading. Zero joins
+	// every sample.
+	Gap time.Duration
+	// HeatPeak is the top of the heatmap's colour scale. Charts that share it
+	// can be compared cell for cell; zero scales the chart to its own peak.
+	HeatPeak float64
+	// Observed counts the samples behind each heatmap cell. A cell nothing was
+	// recorded for is drawn hollow, so it does not read as an hour without
+	// use. Nil treats every cell as observed.
+	Observed *history.Heatmap
+}
+
+// accent is the colour of the chart's service.
+func (o ChartOptions) accent() rgba {
+	switch o.Service {
+	case "codex":
+		return o.Palette.Codex
+	case "cursor":
+		return o.Palette.Cursor
+	case "antigravity":
+		return o.Palette.Antigravity
+	}
+	return o.Palette.Claude
 }
 
 func (o ChartOptions) size(defaultW, defaultH float64) (float64, float64) {
@@ -173,6 +202,12 @@ func (c *builder) rect(x, y, w, h float64, fill rgba, radius float64) {
 		num(x), num(y), num(w), num(h), hex(fill))
 }
 
+// hollow outlines a cell that holds no observation.
+func (c *builder) hollow(x, y, w, h float64, stroke rgba) {
+	fmt.Fprintf(&c.b, `<rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="none" stroke="%s" stroke-width="1"/>`,
+		num(x+0.5), num(y+0.5), num(w-1), num(h-1), hex(stroke))
+}
+
 func (c *builder) line(x1, y1, x2, y2 float64, stroke rgba, width float64) {
 	fmt.Fprintf(&c.b, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s"/>`,
 		num(x1), num(y1), num(x2), num(y2), hex(stroke), num(width))
@@ -224,7 +259,7 @@ func RemainingChart(points []history.Point, o ChartOptions) Chart {
 	for _, tick := range []float64{100, 50, 0} {
 		y := area.y + (100-tick)/100*area.h
 		c.line(area.x, y, area.x+area.w, y, grid, 1)
-		c.text(area.x-6, y+chartFontSize/3, fmt.Sprintf("%d", int(tick)), "end", label)
+		c.text(area.x-6, y+chartFontSize/3, fmt.Sprintf("%d%%", int(tick)), "end", label)
 	}
 
 	if len(points) < 2 {
@@ -259,6 +294,11 @@ func RemainingChart(points []history.Point, o ChartOptions) Chart {
 		switch {
 		case i == 0:
 			runInk = ink
+		case o.Gap > 0 && p.At.Sub(points[i-1].At) > o.Gap:
+			// Nothing was recorded in between: end the run without joining it
+			// to this sample.
+			c.polyline(run, runInk)
+			run, runInk = nil, ink
 		case ink != runInk:
 			run = append(run, at)
 			flush()
@@ -275,9 +315,9 @@ func RemainingChart(points []history.Point, o ChartOptions) Chart {
 // remainingInk colours the line by the same thresholds as the battery.
 func (p Palette) remainingInk(remaining float64) rgba {
 	switch {
-	case remaining <= p.CriticalBelow:
+	case remaining < p.CriticalBelow:
 		return p.Critical
-	case remaining <= p.WarnBelow:
+	case remaining < p.WarnBelow:
 		return p.Warn
 	default:
 		return p.Good
@@ -310,20 +350,35 @@ func UsageChart(points []history.Point, o ChartOptions) Chart {
 	// between columns, not against an absolute number.
 	c.text(area.x-6, area.y+chartFontSize, FormatCount(peak), "end", label)
 
-	slot := area.w / float64(len(points))
-	width := math.Max(slot*0.7, 1)
+	// Columns stand where their interval ended, so a night without samples
+	// shows as the gap it was instead of being closed up. Each is as wide as
+	// the closest pair allows.
+	first, last := points[0].At, points[len(points)-1].At
+	span := last.Sub(first).Seconds()
+	xOf := func(at time.Time) float64 {
+		if span <= 0 {
+			return area.x + area.w/2
+		}
+		return area.x + at.Sub(first).Seconds()/span*area.w
+	}
+	width := area.w
+	for i := 1; i < len(points); i++ {
+		width = math.Min(width, xOf(points[i].At)-xOf(points[i-1].At))
+	}
+	width = math.Max(math.Min(width*0.7, 12), 1)
 	c.initTimeHover("bar", area, len(points))
-	for i, p := range points {
+	for _, p := range points {
 		height := math.Max(0, p.Value/peak*area.h)
-		x := area.x + (float64(i)+0.5)*slot
+		x := xOf(p.At)
 		y := area.y + area.h - height
 		c.addTimeHover(p, x, y)
 		if height <= 0 {
 			continue
 		}
-		c.rect(x-width/2, y, width, height, o.Palette.Codex, math.Min(1.5, width/2))
+		left := math.Min(math.Max(x-width/2, area.x), area.x+area.w-width)
+		c.rect(left, y, width, height, o.accent(), math.Min(1.5, width/2))
 	}
-	drawTimeAxis(c, area, points[0].At, points[len(points)-1].At, label, o.location())
+	drawTimeAxis(c, area, first, last, label, o.location())
 	return c.done()
 }
 
@@ -344,14 +399,22 @@ func ActivityChart(heat history.Heatmap, o ChartOptions) Chart {
 	c := newBuilder(o, w, h)
 	_, grid, label := o.surface()
 
-	peak := heat.Max()
+	peak := o.HeatPeak
+	if peak <= 0 {
+		peak = heat.Max()
+	}
+	accent := o.accent()
 	days := o.weekdays()
 	for day := 0; day < 7; day++ {
 		y := chartPadTop + float64(day)*cell
 		c.text(gutter-6, y+cell/2+chartFontSize/3, days[day], "end", label)
 		for hour := 0; hour < 24; hour++ {
-			c.rect(gutter+float64(hour)*cell, y, cell-gap, cell-gap,
-				o.Palette.heatInk(heat[day][hour], peak, grid), 2)
+			x := gutter + float64(hour)*cell
+			if o.Observed != nil && o.Observed[day][hour] == 0 {
+				c.hollow(x, y, cell-gap, cell-gap, grid)
+				continue
+			}
+			c.rect(x, y, cell-gap, cell-gap, heatInk(heat[day][hour], peak, grid, accent), 2)
 		}
 	}
 	c.hover = heatHover(heat, gutter, cell, gap, o.FormatHeat)
@@ -361,18 +424,18 @@ func ActivityChart(heat history.Heatmap, o ChartOptions) Chart {
 		c.text(gutter+float64(hour)*cell+(cell-gap)/2, hourY,
 			fmt.Sprintf("%d", hour), "middle", label)
 	}
-	drawHeatLegend(c, gutter, hourY+8, peak, o, grid, label)
+	drawHeatLegend(c, gutter, hourY+8, peak, accent, grid, label)
 	return c.done()
 }
 
 const heatLegendStops = 5
 
-func drawHeatLegend(c *builder, x, y, peak float64, o ChartOptions, grid, ink rgba) {
+func drawHeatLegend(c *builder, x, y, peak float64, accent, grid, ink rgba) {
 	const swatch, gap = 9.0, 1.5
 	for i := 0; i < heatLegendStops; i++ {
 		t := float64(i) / float64(heatLegendStops-1)
 		c.rect(x+float64(i)*(swatch+gap), y, swatch, swatch,
-			o.Palette.heatInk(t*peak, peak, grid), 1.5)
+			heatInk(t*peak, peak, grid, accent), 1.5)
 	}
 	c.text(x, y+swatch+chartFontSize, "0%", "start", ink)
 	c.text(x+float64(heatLegendStops)*(swatch+gap)-gap, y+swatch+chartFontSize,
@@ -394,11 +457,11 @@ func FormatHeatPercent(value float64) string {
 // heatInk ramps an empty cell towards the accent colour. An hour with no
 // recorded usage keeps the grid colour rather than a washed-out accent, so
 // "never used" is distinguishable from "barely used".
-func (p Palette) heatInk(value, peak float64, empty rgba) rgba {
+func heatInk(value, peak float64, empty, accent rgba) rgba {
 	if peak <= 0 || value <= 0 {
 		return empty
 	}
-	return mix(empty, p.Claude, math.Min(1, value/peak))
+	return mix(empty, accent, math.Min(1, value/peak))
 }
 
 // drawTimeAxis labels the ends of the range.

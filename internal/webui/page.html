@@ -167,6 +167,11 @@ h2 {
 .status-text { padding: .5rem .75rem; font-size: .9rem; }
 .status-text.warn { color: var(--danger); }
 .status-detail { display: block; color: var(--dim); font-size: .82rem; margin-top: .1rem; }
+.section-note { margin: -.2rem 0 .6rem; color: var(--dim); font-size: .85rem; max-width: 46rem; }
+.status-title { display: block; font-weight: 600; margin-bottom: .25rem; }
+.status-lines { list-style: none; margin: 0; padding: 0; color: var(--fg); font-variant-numeric: tabular-nums; }
+.status-lines li + li { margin-top: .15rem; }
+.status-text.warn .status-lines li:first-child { color: var(--danger); }
 .preview {
   display: block;
   margin: .6rem .75rem;
@@ -422,6 +427,7 @@ body.busy { cursor: progress; }
 {{define "section"}}
 <section>
   {{if .Title}}<h2>{{.Title}}</h2>{{end}}
+  {{if .Note}}<p class="section-note">{{.Note}}</p>{{end}}
   <div class="rows{{if .Grid}} grid{{end}}">
     {{range .Rows}}{{$row := .}}
       {{if eq .Kind 4}}
@@ -467,7 +473,12 @@ body.busy { cursor: progress; }
       {{else if eq .Kind 3}}
         <div class="note">{{.Label}}</div>
       {{else if eq .Kind 8}}
-        <div class="status-text{{if .Warn}} warn{{end}}">{{.Label}}{{if .Detail}}<span class="status-detail">{{.Detail}}</span>{{end}}</div>
+        <div class="status-text{{if .Warn}} warn{{end}}">
+          {{if .Lines}}<strong class="status-title">{{.Label}}</strong>
+          <ul class="status-lines">{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
+          {{else}}{{.Label}}{{end}}
+          {{if .Detail}}<span class="status-detail">{{.Detail}}</span>{{end}}
+        </div>
       {{else if eq .Kind 9}}
         <img class="preview" src="{{.Value}}" alt="{{.Label}}">
         {{template "note" .}}

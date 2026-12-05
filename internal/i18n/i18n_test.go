@@ -44,14 +44,17 @@ func TestChartHoverFormatting(t *testing.T) {
 	if got := New("en").ChartRemainingHover(at, 51); got != "8/13 22:05 · 51% left" {
 		t.Errorf("en remaining = %q", got)
 	}
-	if got := New("ja").ChartHeatHover("月", 9, ""); got != "月 9時 · なし" {
+	if got := New("ja").ChartHeatHover("月", 9, "", true); got != "月 9時 · なし" {
 		t.Errorf("ja empty heat = %q", got)
 	}
-	if got := New("ja").ChartHeatHover("月", 9, "8%"); got != "月 9時 · 8%消費" {
+	if got := New("ja").ChartHeatHover("月", 9, "8%", true); got != "月 9時 · 8%消費" {
 		t.Errorf("ja heat = %q", got)
 	}
-	if got := New("en").ChartHeatHover("Mon", 9, "8%"); got != "Mon 09:00 · 8% used" {
+	if got := New("en").ChartHeatHover("Mon", 9, "8%", true); got != "Mon 09:00 · 8% used" {
 		t.Errorf("en heat = %q", got)
+	}
+	if got := New("ja").ChartHeatHover("月", 9, "", false); got != "月 9時 · 記録なし" {
+		t.Errorf("ja unobserved heat = %q", got)
 	}
 	if got := New("en").T("chartActivityUnit"); got != "% of the limit used that hour" {
 		t.Errorf("activity unit = %q", got)

@@ -128,6 +128,20 @@ func Activity(samples []Sample, series Series, loc *time.Location) Heatmap {
 	return out
 }
 
+// Observed counts the samples of a series by local weekday and hour, so a
+// chart can tell an hour nothing was recorded for from an hour without use.
+func Observed(samples []Sample, series Series, loc *time.Location) Heatmap {
+	if loc == nil {
+		loc = time.Local
+	}
+	var out Heatmap
+	forEach(samples, series, func(sample Sample, _ Entry) {
+		at := sample.Time().In(loc)
+		out[int(at.Weekday())][at.Hour()]++
+	})
+	return out
+}
+
 // forEach visits the samples holding the series, oldest first.
 func forEach(samples []Sample, series Series, visit func(Sample, Entry)) {
 	for _, sample := range samples {

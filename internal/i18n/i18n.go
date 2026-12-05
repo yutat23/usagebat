@@ -51,11 +51,23 @@ var messages = map[string][2]string{
 	"chartTokens":             {"Token usage", "トークン消費量"},
 	"chartActivity":           {"When you use it", "時間帯別の使用傾向"},
 	"chartActivityUnit":       {"% of the limit used that hour", "その時間に減った残量%"},
+	"chartsHistoryOff":        {"Charts need usage history, which is turned off. Turn it on under Alerts & data.", "グラフには使用履歴が必要ですが、記録がオフです。「通知とデータ」でオンにしてください。"},
+	"chartsNoSeries":          {"Nothing has been recorded for the chosen periods yet.", "選んだ期間の記録はまだありません。"},
+	"chartActivityHelp":       {"Darker cells are hours in which more of the limit was used, added up over the range. All services share one scale. Outlined cells are hours nothing was recorded for.", "色が濃いほど、その時間帯に制限を多く消費しています（範囲内の合計）。全サービス共通の尺度です。枠だけのマスは記録のない時間帯です。"},
+	"chartSettings":           {"What the charts show", "グラフの表示"},
+	"chartRange":              {"Range", "表示範囲"},
+	"chartRangeDetail":        {"Up to the %d days history keeps", "履歴の保存期間（%d日）まで"},
+	"lastNDays":               {"Last %d days", "直近%d日間"},
+	"statusNow":               {"Right now", "現在の状況"},
+	"readingFrom":             {"Reading from %s", "%s時点の値"},
+	"percentLeft":             {"%s left", "残り%s"},
+	"summaryRemaining":        {"Now %.0f%% left; lowest %.0f%% at %s.", "現在の残り%.0f%%、最低は%.0f%%（%s）。"},
+	"summaryTokens":           {"%s tokens in total; most in one interval %s at %s.", "合計%sトークン、最多は%s（%s）。"},
+	"summaryHeat":             {"Heaviest use on %s around %d:00.", "最も使っているのは%s %d時台です。"},
 	"chartsPending":           {"Charts appear once usagebat has collected a few hours of history.", "数時間ぶん記録するとグラフが表示されます。"},
 	"recordHistory":           {"Record usage history on this machine", "使用履歴をこの端末に記録する"},
 	"historyDetail":           {"Kept locally and pruned automatically; nothing is uploaded.", "ローカルにのみ保存し、古いものは自動削除します。外部送信はありません。"},
 	"updateDetail":            {"Reads a release number from GitHub. Nothing about you is sent.", "GitHubからリリース番号のみ取得します。利用者の情報は送信しません。"},
-	"lastDays":                {"Last 7 days", "直近7日間"},
 	"chartNoData":             {"No data", "データなし"},
 	"quit":                    {"Quit", "終了"},
 	"language":                {"Language / 言語", "言語 / Language"},
@@ -339,7 +351,13 @@ func (p Printer) ChartTokensHover(t time.Time, tokens string) string {
 }
 
 // ChartHeatHover reads out the formatted percentage, or an empty cell.
-func (p Printer) ChartHeatHover(weekday string, hour int, percent string) string {
+func (p Printer) ChartHeatHover(weekday string, hour int, percent string, observed bool) string {
+	if !observed {
+		if p.Japanese() {
+			return fmt.Sprintf("%s %d時 · 記録なし", weekday, hour)
+		}
+		return fmt.Sprintf("%s %02d:00 · not recorded", weekday, hour)
+	}
 	if p.Japanese() {
 		if percent == "" {
 			return fmt.Sprintf("%s %d時 · なし", weekday, hour)
@@ -350,6 +368,17 @@ func (p Printer) ChartHeatHover(weekday string, hour int, percent string) string
 		return fmt.Sprintf("%s %02d:00 · none", weekday, hour)
 	}
 	return fmt.Sprintf("%s %02d:00 · %s used", weekday, hour, percent)
+}
+
+// Days names a number of days.
+func (p Printer) Days(n int) string {
+	if p.Japanese() {
+		return fmt.Sprintf("%d日", n)
+	}
+	if n == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", n)
 }
 
 // UpdateAvailable labels the row that opens a newer release.

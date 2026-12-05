@@ -62,7 +62,7 @@ func (a *app) generalSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 		f.input("refreshSeconds", p.T("refreshInterval"), strconv.Itoa(editable.RefreshSeconds),
 			"number", "5", "3600", p.T("secondsDetail")),
 		{ID: idRefresh, Label: p.T("refreshNow"), Kind: webui.KindAction,
-			Detail: refreshedAt(snap, p), Done: p.T("refreshed"), Heavy: true},
+			Done: p.T("refreshed"), Heavy: true},
 	}})
 
 	language := webui.Section{Title: p.T("language")}
@@ -72,7 +72,7 @@ func (a *app) generalSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 	} {
 		language.Rows = append(language.Rows, webui.Row{
 			ID: idLanguagePfx + choice.id, Label: choice.title,
-			Kind: webui.KindRadio, Group: "language", Checked: current == choice.id,
+			Kind: webui.KindRadio, Group: "language", Checked: current == choice.id, Heavy: true,
 		})
 	}
 	out = append(out, language)
