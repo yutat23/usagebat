@@ -286,6 +286,15 @@ type Editable struct {
 	History        History
 	ClaudeProfiles []Profile
 	CodexProfiles  []Profile
+	// Connections are how each service is reached.
+	ClaudeCLIPath string
+	ClaudeTimeout int
+	CodexCLIPath  string
+	CodexTimeout  int
+	CursorTimeout int
+	// CursorAPIKeySet says whether a key is stored; the key itself never
+	// leaves the config file.
+	CursorAPIKeySet bool
 }
 
 // Icon returns the abbreviation to draw, at most two characters.
@@ -1262,6 +1271,13 @@ func (c *Config) EditableSettings() Editable {
 		History:        c.History,
 		ClaudeProfiles: append([]Profile(nil), c.Sources.ClaudeCode.Profiles...),
 		CodexProfiles:  append([]Profile(nil), c.Sources.Codex.Profiles...),
+
+		ClaudeCLIPath:   c.Sources.ClaudeCode.UsageCommand.Path,
+		ClaudeTimeout:   c.Sources.ClaudeCode.UsageCommand.TimeoutSeconds,
+		CodexCLIPath:    c.Sources.Codex.Path,
+		CodexTimeout:    c.Sources.Codex.TimeoutSeconds,
+		CursorTimeout:   c.Sources.Cursor.TimeoutSeconds,
+		CursorAPIKeySet: strings.TrimSpace(c.Sources.Cursor.APIKey) != "",
 	}
 	out.Notifications.BankedResetExpiry.ThresholdHours = append([]int(nil),
 		c.Notifications.BankedResetExpiry.ThresholdHours...)
@@ -1339,6 +1355,36 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		parsed, err = boundedInt(value, 1, c.History.RetentionDays)
 		if err == nil {
 			c.Overview.RangeDays = parsed
+		}
+	case "claude.cliPath":
+		c.Sources.ClaudeCode.UsageCommand.Path = value
+	case "codex.cliPath":
+		c.Sources.Codex.Path = value
+	case "claude.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.ClaudeCode.UsageCommand.TimeoutSeconds = parsed
+		}
+	case "codex.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.Codex.TimeoutSeconds = parsed
+		}
+	case "cursor.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.Cursor.TimeoutSeconds = parsed
+		}
+	case "cursor.apiKey":
+		// An empty submission is a slip, not a request to forget the key;
+		// that has its own button.
+		if value == "" {
+			err = problem(ProblemRequired)
+		} else {
+			c.Sources.Cursor.APIKey = value
 		}
 	case "updateCheck.intervalHours":
 		var parsed int
@@ -1430,12 +1476,48 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 	return fmt.Errorf("unknown editable setting %q", key)
 }
 
-// AddClaudeProfile appends a separately authenticated Claude configuration.
-func (c *Config) AddClaudeProfile() error {
+// ClearCursorAPIKey forgets the stored Cursor key, so the credential from
+// `agent login` is used again.
+func (c *Config) ClearCursorAPIKey() error {
 	c.mu.Lock()
-	c.Sources.ClaudeCode.Profiles = append(c.Sources.ClaudeCode.Profiles, Profile{Path: "auto"})
+	c.Sources.Cursor.APIKey = ""
 	c.mu.Unlock()
 	return c.Save()
+}
+
+// AddClaudeProfile appends a separately authenticated Claude configuration.
+func (c *Config) AddClaudeProfile(path string) error {
+	return c.addProfile(&c.Sources.ClaudeCode.Profiles, path)
+}
+
+// addProfile appends an account directory, refusing a blank path and one
+// that is already listed. Whether the directory exists is for the caller,
+// which can look at the disk, to check.
+func (c *Config) addProfile(profiles *[]Profile, path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return problem(ProblemPathEmpty)
+	}
+	c.mu.Lock()
+	for _, existing := range *profiles {
+		if sameProfilePath(existing.Path, path) {
+			c.mu.Unlock()
+			return problem(ProblemDuplicateProfile)
+		}
+	}
+	*profiles = append(*profiles, Profile{Path: path})
+	c.mu.Unlock()
+	return c.Save()
+}
+
+func sameProfilePath(a, b string) bool {
+	norm := func(p string) string {
+		if p == "" || p == "auto" {
+			return "auto"
+		}
+		return filepath.Clean(p)
+	}
+	return norm(a) == norm(b)
 }
 
 // RemoveClaudeProfile removes one profile while retaining at least one source.
@@ -1470,12 +1552,9 @@ func (c *Config) MoveClaudeProfile(index, offset int) error {
 	return c.Save()
 }
 
-// AddCodexProfile appends a profile ready to be filled in on the page.
-func (c *Config) AddCodexProfile() error {
-	c.mu.Lock()
-	c.Sources.Codex.Profiles = append(c.Sources.Codex.Profiles, Profile{Path: "auto"})
-	c.mu.Unlock()
-	return c.Save()
+// AddCodexProfile appends a Codex home.
+func (c *Config) AddCodexProfile(path string) error {
+	return c.addProfile(&c.Sources.Codex.Profiles, path)
 }
 
 // RemoveCodexProfile removes one profile while retaining at least one source.

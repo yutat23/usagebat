@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -303,7 +304,7 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 		idRefresh: true,
 	}
 	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
-		idServiceMovePfx, idOverviewWindowPfx, "setting:", "profile:", "claude-profile:"}
+		idServiceMovePfx, idOverviewWindowPfx, idCursorKeyClear, "setting:", "profile:", "claude-profile:"}
 
 	for _, section := range recordedApp(t).settingsPage().Sections {
 		for _, row := range section.Rows {
@@ -506,5 +507,80 @@ func TestStatusCardsCoverEveryAccount(t *testing.T) {
 	}
 	if got := cards["Codex"].Lines; len(got) != 1 || got[0] != "Fetching…" {
 		t.Errorf("Codex card = %v", got)
+	}
+}
+
+// A Codex home found beside the standard one is offered with one click, and
+// a path is checked against the disk before it becomes an account.
+func TestAccountsAreFoundAndChecked(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("CODEX_HOME", "")
+	for _, sub := range []string{".codex/sessions", ".codex-work/sessions", ".codex-empty"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, backend: &stubBackend{}, refresh: make(chan struct{}, 1)}
+
+	ids := map[string]bool{}
+	for _, row := range allRows(a.settingsPage()) {
+		ids[row.ID] = true
+	}
+	if !ids["profile"+addPathSuffix+"~/.codex-work"] {
+		t.Fatal("the used ~/.codex-work is not offered")
+	}
+	if ids["profile"+addPathSuffix+"~/.codex"] || ids["profile"+addPathSuffix+"~/.codex-empty"] {
+		t.Fatal("offered a home that is already listed or never used")
+	}
+
+	for path, code := range map[string]string{
+		"~/.codex-missing": config.ProblemPathMissing,
+		"~/.codex-empty":   config.ProblemNoSessions,
+		"~/.codex":         config.ProblemDuplicateProfile,
+	} {
+		if _, err := a.applyAccountRow("profile:add", path); err == nil {
+			t.Errorf("adding %s was accepted", path)
+		} else if p, ok := config.AsProblem(err); !ok || p.Code != code {
+			t.Errorf("adding %s: %v, want %s", path, err, code)
+		}
+	}
+	if err := a.applySetting("profile"+addPathSuffix+"~/.codex-work", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.cfg.EditableSettings().CodexProfiles; len(got) != 2 || got[1].Path != "~/.codex-work" {
+		t.Fatalf("profiles = %+v", got)
+	}
+	// Pointing an existing account at a directory that is not there fails
+	// before anything is saved.
+	if err := a.applySetting("setting:codex.profiles.1.path", "~/.codex-missing"); err == nil {
+		t.Fatal("an account was pointed at a missing directory")
+	}
+}
+
+// The Cursor key goes into the config but never back out to the page.
+func TestCursorKeyIsNeverRendered(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	a := recordedApp(t)
+	if err := a.applySetting("setting:cursor.apiKey", "secret-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	cleared := false
+	for _, row := range allRows(a.settingsPage()) {
+		if strings.Contains(row.Value, "secret") || strings.Contains(row.Placeholder, "secret") ||
+			strings.Contains(row.Detail, "secret") {
+			t.Fatalf("row %q leaks the key", row.ID)
+		}
+		cleared = cleared || row.ID == idCursorKeyClear
+	}
+	if !cleared {
+		t.Fatal("no way to forget the stored key")
 	}
 }

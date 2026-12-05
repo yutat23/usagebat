@@ -455,6 +455,7 @@ body.busy { cursor: progress; }
           <input id="field-{{.ID}}" name="value" type="{{.InputType}}" value="{{.Value}}"
                  {{if .Min}}min="{{.Min}}"{{end}} {{if .Max}}max="{{.Max}}"{{end}}
                  {{if .Step}}step="{{.Step}}"{{end}} {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
+                 {{if eq .InputType "password"}}autocomplete="new-password"{{else if eq .InputType "text"}}autocomplete="off"{{end}}
                  {{if .Disabled}}disabled{{end}} {{if .Detail}}aria-describedby="note-{{.ID}}"{{end}}>
           <button class="save" type="submit"{{if .Disabled}} disabled{{end}}>{{.SubmitLabel}}</button>
         </form>

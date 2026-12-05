@@ -67,10 +67,9 @@ func (a *app) applyRow(id, value string) error {
 		return nil
 	case idRefresh:
 		return a.refreshAndWait()
-	case "profile:add":
-		return a.change(func(c *config.Config) error { return c.AddCodexProfile() })
-	case "claude-profile:add":
-		return a.change(func(c *config.Config) error { return c.AddClaudeProfile() })
+	}
+	if handled, err := a.applyAccountRow(id, value); handled || err != nil {
+		return err
 	}
 	if strings.HasPrefix(id, "claude-profile:remove:") {
 		index, err := strconv.Atoi(strings.TrimPrefix(id, "claude-profile:remove:"))
@@ -256,44 +255,8 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	}
 	add(dataID, dataTitle, updateSettings)
 
-	profileGroups := []struct {
-		profiles                 []config.Profile
-		settingPrefix, actionID  string
-		accountTitle, groupTitle string
-		pathDetail               string
-	}{
-		{editable.ClaudeProfiles, "claude", "claude-profile", p.T("claudeAccount"), p.T("claudeAccounts"), p.T("claudeProfilePathDetail")},
-		{editable.CodexProfiles, "codex", "profile", p.T("codexAccount"), p.T("codexAccounts"), p.T("profilePathDetail")},
-	}
-	for _, group := range profileGroups {
-		for index, profile := range group.profiles {
-			section := webui.Section{Title: fmt.Sprintf("%s %d", group.accountTitle, index+1)}
-			prefix := fmt.Sprintf("%s.profiles.%d.", group.settingPrefix, index)
-			section.Rows = append(section.Rows,
-				input(prefix+"path", p.T("profilePath"), profile.Path, "text", "", "", group.pathDetail),
-				input(prefix+"label", p.T("profileLabel"), profile.Label, "text", "", "", p.T("profileLabelDetail")),
-				input(prefix+"short", p.T("profileShort"), profile.Short, "text", "", "", p.T("profileShortDetail")),
-			)
-			if len(group.profiles) > 1 {
-				if index > 0 {
-					section.Rows = append(section.Rows, webui.Row{
-						ID: fmt.Sprintf("%s:move:%d:up", group.actionID, index), Label: p.T("moveAccountUp"), Kind: webui.KindAction,
-					})
-				}
-				if index < len(group.profiles)-1 {
-					section.Rows = append(section.Rows, webui.Row{
-						ID: fmt.Sprintf("%s:move:%d:down", group.actionID, index), Label: p.T("moveAccountDown"), Kind: webui.KindAction,
-					})
-				}
-				section.Rows = append(section.Rows, webui.Row{
-					ID: fmt.Sprintf("%s:remove:%d", group.actionID, index), Label: p.T("removeAccount"), Kind: webui.KindAction,
-				})
-			}
-			add(accountsID, accountsTitle, section)
-		}
-		add(accountsID, accountsTitle, webui.Section{Title: group.groupTitle, Rows: []webui.Row{{
-			ID: group.actionID + ":add", Label: p.T("addAccount"), Kind: webui.KindAction,
-		}}})
+	for _, s := range a.accountSections(cfg, snap, p, f) {
+		add(accountsID, accountsTitle, s)
 	}
 
 	colorFields := []struct{ key, label string }{
@@ -373,6 +336,12 @@ func inputPlaceholder(key string, defaults *config.Config, p i18n.Printer) strin
 		return strconv.Itoa(defaults.History.IntervalMinutes)
 	case key == "history.retentionDays":
 		return strconv.Itoa(defaults.History.RetentionDays)
+	case key == "claude.timeoutSeconds":
+		return strconv.Itoa(defaults.Sources.ClaudeCode.UsageCommand.TimeoutSeconds)
+	case key == "codex.timeoutSeconds":
+		return strconv.Itoa(defaults.Sources.Codex.TimeoutSeconds)
+	case key == "cursor.timeoutSeconds":
+		return strconv.Itoa(defaults.Sources.Cursor.TimeoutSeconds)
 	case key == "updateCheck.intervalHours":
 		return strconv.Itoa(defaults.UpdateCheck.IntervalHours)
 	case key == "colors.warnBelow":

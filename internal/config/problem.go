@@ -39,6 +39,12 @@ const (
 	ProblemThresholdOrder = "thresholdOrder"
 	// ProblemLastCollector: at least one service has to stay collected.
 	ProblemLastCollector = "lastCollector"
+	// ProblemDuplicateProfile: the directory is already one of the accounts.
+	ProblemDuplicateProfile = "duplicateProfile"
+	// ProblemPathMissing: no directory exists at the path given.
+	ProblemPathMissing = "pathMissing"
+	// ProblemNoSessions: the directory has never been used by Codex.
+	ProblemNoSessions = "noSessions"
 )
 
 func (p *Problem) Error() string {
@@ -65,11 +71,21 @@ func (p *Problem) Error() string {
 		return fmt.Sprintf("critical (%v) must be below warning (%v)", p.Args[1], p.Args[0])
 	case ProblemLastCollector:
 		return "at least one service has to stay enabled"
+	case ProblemDuplicateProfile:
+		return "that directory is already an account"
+	case ProblemPathMissing:
+		return "no directory at that path"
+	case ProblemNoSessions:
+		return "the directory has no Codex sessions"
 	}
 	return p.Code
 }
 
 func problem(code string, args ...any) error { return &Problem{Code: code, Args: args} }
+
+// Refuse builds a Problem outside this package, for checks that need the
+// file system or a provider to make.
+func Refuse(code string, args ...any) error { return problem(code, args...) }
 
 // AsProblem reports the Problem behind err, if any.
 func AsProblem(err error) (*Problem, bool) {

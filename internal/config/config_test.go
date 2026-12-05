@@ -329,10 +329,7 @@ func TestCodexProfilesCanBeEditedButNotAllRemoved(t *testing.T) {
 	if err := c.SetEditableSetting("codex.profiles.0.short", "WK"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddCodexProfile(); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetEditableSetting("codex.profiles.1.path", "/tmp/personal-codex"); err != nil {
+	if err := c.AddCodexProfile("/tmp/personal-codex"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.MoveCodexProfile(1, -1); err != nil {
@@ -351,6 +348,47 @@ func TestCodexProfilesCanBeEditedButNotAllRemoved(t *testing.T) {
 	}
 	if err := c.RemoveCodexProfile(0); err == nil {
 		t.Fatal("removed the final Codex profile")
+	}
+}
+
+// An account is added by naming its directory, once.
+func TestAddingAProfileNeedsANewPath(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for _, tc := range []struct {
+		path, code string
+	}{{"  ", ProblemPathEmpty}, {"auto", ProblemDuplicateProfile}, {"", ProblemPathEmpty}} {
+		if p, ok := AsProblem(c.AddCodexProfile(tc.path)); !ok || p.Code != tc.code {
+			t.Errorf("adding %q: got %v, want %s", tc.path, p, tc.code)
+		}
+	}
+	if err := c.AddCodexProfile("~/.codex-work/"); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := AsProblem(c.AddCodexProfile("~/.codex-work")); !ok || p.Code != ProblemDuplicateProfile {
+		t.Errorf("adding the same directory twice: got %v", p)
+	}
+}
+
+// The Cursor key is write-only: the page learns only whether one is stored,
+// and an empty submission does not clear it.
+func TestCursorKeyIsWriteOnly(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	if c.EditableSettings().CursorAPIKeySet {
+		t.Fatal("a fresh config claims a key")
+	}
+	if err := c.SetEditableSetting("cursor.apiKey", "key_123"); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := AsProblem(c.SetEditableSetting("cursor.apiKey", "")); !ok || p.Code != ProblemRequired {
+		t.Fatalf("empty key: got %v", p)
+	}
+	if !c.EditableSettings().CursorAPIKeySet {
+		t.Fatal("the key was lost")
+	}
+	if err := c.ClearCursorAPIKey(); err != nil || c.EditableSettings().CursorAPIKeySet {
+		t.Fatalf("clearing the key: %v", err)
 	}
 }
 
@@ -374,10 +412,7 @@ func TestClaudeProfilesCanBeEditedReorderedAndRetainOne(t *testing.T) {
 	if err := c.SetEditableSetting("claude.profiles.0.short", "CW"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddClaudeProfile(); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetEditableSetting("claude.profiles.1.path", "~/.claude-personal"); err != nil {
+	if err := c.AddClaudeProfile("~/.claude-personal"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.MoveClaudeProfile(1, -1); err != nil {
