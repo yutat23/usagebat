@@ -9,6 +9,7 @@ import (
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/history"
 	"github.com/yutat23/usagebat/internal/model"
+	"github.com/yutat23/usagebat/internal/provider"
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
@@ -321,5 +322,58 @@ func TestApplySettingRefusesQuit(t *testing.T) {
 	}
 	if got := a.backend.(*stubBackend).quitCount(); got != 0 {
 		t.Fatalf("quit count = %d; the settings page must not be able to quit", got)
+	}
+}
+
+// A change the config refuses is reported to the page in the reader's
+// language, instead of the page announcing a save that did not happen.
+func TestRefusedChangesAreReportedNotSaved(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Language = "ja"
+	cfg.DisplaySources = []string{model.SourceCodex}
+	a := &app{cfg: cfg, backend: &stubBackend{}, refresh: make(chan struct{}, 1)}
+
+	err = a.applySetting(idSourcePfx+model.SourceCodex, "")
+	if err == nil || !strings.Contains(err.Error(), "アイコンには1つ以上") {
+		t.Fatalf("removing the last icon service: err = %v, want the Japanese refusal", err)
+	}
+	if err := a.applySetting("setting:refreshSeconds", "2"); err == nil || !strings.Contains(err.Error(), "5〜3600") {
+		t.Fatalf("out-of-range interval: err = %v, want the range explained", err)
+	}
+}
+
+// A colour change must not throw away the providers and the readings they
+// cache; a change to an account must.
+func TestOnlyChangesToSourcesRebuildProviders(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := &countingProvider{}
+	a := &app{cfg: cfg, backend: &stubBackend{}, refresh: make(chan struct{}, 1),
+		providers: []provider.Provider{marker}}
+
+	if err := a.applySetting("setting:colors.light.good", "#112233"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.providers) != 1 || a.providers[0] != provider.Provider(marker) {
+		t.Fatal("a colour change rebuilt the providers")
+	}
+	if err := a.applySetting("setting:codex.profiles.0.label", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range a.providers {
+		if p == provider.Provider(marker) {
+			t.Fatal("an account change kept the old providers")
+		}
 	}
 }

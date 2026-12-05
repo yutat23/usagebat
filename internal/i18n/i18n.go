@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/model"
 )
 
@@ -138,6 +139,20 @@ var messages = map[string][2]string{
 	"appearanceSettings":      {"Appearance", "外観"},
 	"saved":                   {"Saved", "保存しました"},
 	"saveFailed":              {"Could not save", "保存できませんでした"},
+	"sessionEnded": {"The settings page lost its connection to usagebat. Open it again from the menu (Settings…).",
+		"usagebatとの接続が切れました。メニューの「設定…」から開き直してください。"},
+	"refreshTimedOut": {"The refresh is taking longer than 30 seconds; it keeps running in the background.",
+		"更新が30秒以内に終わりませんでした。バックグラウンドで続けています。"},
+	"refreshed":             {"Refreshed", "更新しました"},
+	"problem.required":      {"Enter at least one value", "値を1つ以上入力してください"},
+	"problem.color":         {"Enter a color as #RRGGBB", "色は #RRGGBB の形式で入力してください"},
+	"problem.layout":        {"Unknown layout", "不明な配置です"},
+	"problem.pathEmpty":     {"The profile directory cannot be empty", "プロファイルディレクトリは空にできません"},
+	"problem.abbreviation":  {"Use at most two characters", "2文字以内で入力してください"},
+	"problem.lastProfile":   {"At least one account is required", "アカウントは1つ以上必要です"},
+	"problem.lastSource":    {"The icon needs at least one service", "アイコンには1つ以上のサービスが必要です"},
+	"problem.lastWindow":    {"At least one period has to stay selected", "期間は1つ以上選んでおく必要があります"},
+	"problem.lastCollector": {"At least one service has to stay enabled", "サービスは1つ以上有効にしておく必要があります"},
 }
 
 func (p Printer) T(key string) string {
@@ -358,4 +373,34 @@ func (p Printer) TranslateNote(note string) string {
 		note = strings.ReplaceAll(note, replacement.from, replacement.to)
 	}
 	return note
+}
+
+// Explain says why the settings page refused a change, in the reader's
+// language. Errors that are not a config.Problem are internal and keep their
+// English text.
+func (p Printer) Explain(err error) string {
+	if err == nil {
+		return ""
+	}
+	pr, ok := config.AsProblem(err)
+	if !ok {
+		return err.Error()
+	}
+	ja := p.Japanese()
+	switch pr.Code {
+	case config.ProblemRange:
+		if ja {
+			return fmt.Sprintf("%v〜%vの範囲で入力してください", pr.Args...)
+		}
+		return fmt.Sprintf("Enter a value from %v to %v", pr.Args...)
+	case config.ProblemThresholdOrder:
+		if ja {
+			return fmt.Sprintf("危険のしきい値（%v）は警告のしきい値（%v）より小さくしてください", pr.Args[1], pr.Args[0])
+		}
+		return fmt.Sprintf("The critical threshold (%v) has to be below the warning threshold (%v)", pr.Args[1], pr.Args[0])
+	}
+	if text := p.T("problem." + pr.Code); text != "problem."+pr.Code {
+		return text
+	}
+	return err.Error()
 }

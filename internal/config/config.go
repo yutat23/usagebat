@@ -772,7 +772,7 @@ func (c *Config) ToggleDisplaySource(id string) error {
 	}
 	if on && len(cur) == 1 {
 		c.mu.Unlock()
-		return nil
+		return problem(ProblemLastSource)
 	}
 	next := make([]string, 0, len(allDisplaySources))
 	for _, candidate := range allDisplaySources {
@@ -851,7 +851,7 @@ func (c *Config) ToggleWindow(source string, w model.Window) error {
 	}
 	if on && len(cur) == 1 {
 		c.mu.Unlock()
-		return nil
+		return problem(ProblemLastWindow)
 	}
 	next := make([]string, 0, len(model.AllWindows))
 	for _, x := range model.AllWindows {
@@ -1021,19 +1021,25 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		}
 	case "icon.windowsLayout":
 		if value != "stack" && value != "single" {
-			err = fmt.Errorf("invalid Windows icon layout %q", value)
+			err = problem(ProblemLayout)
 		} else {
 			c.Icon.WindowsLayout = value
 		}
 	case "colors.warnBelow":
 		var parsed float64
 		parsed, err = boundedFloat(value, 1, 100)
+		if err == nil && c.Colors.CriticalBelow >= parsed {
+			err = problem(ProblemThresholdOrder, parsed, c.Colors.CriticalBelow)
+		}
 		if err == nil {
 			c.Colors.WarnBelow = parsed
 		}
 	case "colors.criticalBelow":
 		var parsed float64
 		parsed, err = boundedFloat(value, 1, 100)
+		if err == nil && parsed >= c.Colors.WarnBelow {
+			err = problem(ProblemThresholdOrder, c.Colors.WarnBelow, parsed)
+		}
 		if err == nil {
 			c.Colors.CriticalBelow = parsed
 		}
@@ -1081,7 +1087,7 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 	parts := strings.Split(key, ".")
 	if len(parts) == 3 && parts[0] == "colors" {
 		if !validHexColor(value) {
-			return fmt.Errorf("invalid color %q", value)
+			return problem(ProblemColor)
 		}
 		var theme *ThemeColors
 		switch parts[1] {
@@ -1133,14 +1139,14 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 		switch parts[3] {
 		case "path":
 			if value == "" {
-				return fmt.Errorf("%s profile path cannot be empty", name)
+				return problem(ProblemPathEmpty)
 			}
 			profile.Path = value
 		case "label":
 			profile.Label = value
 		case "short":
 			if len([]rune(value)) > 2 {
-				return fmt.Errorf("%s profile abbreviation must be at most two characters", name)
+				return problem(ProblemAbbreviation)
 			}
 			profile.Short = value
 		default:
@@ -1168,7 +1174,7 @@ func (c *Config) RemoveClaudeProfile(index int) error {
 	}
 	if len(c.Sources.ClaudeCode.Profiles) == 1 {
 		c.mu.Unlock()
-		return fmt.Errorf("at least one Claude profile is required")
+		return problem(ProblemLastProfile)
 	}
 	c.Sources.ClaudeCode.Profiles = append(c.Sources.ClaudeCode.Profiles[:index],
 		c.Sources.ClaudeCode.Profiles[index+1:]...)
@@ -1208,7 +1214,7 @@ func (c *Config) RemoveCodexProfile(index int) error {
 	}
 	if len(c.Sources.Codex.Profiles) == 1 {
 		c.mu.Unlock()
-		return fmt.Errorf("at least one Codex profile is required")
+		return problem(ProblemLastProfile)
 	}
 	c.Sources.Codex.Profiles = append(c.Sources.Codex.Profiles[:index],
 		c.Sources.Codex.Profiles[index+1:]...)
@@ -1235,7 +1241,7 @@ func (c *Config) MoveCodexProfile(index, offset int) error {
 func boundedInt(value string, min, max int) (int, error) {
 	n, err := strconv.Atoi(value)
 	if err != nil || n < min || n > max {
-		return 0, fmt.Errorf("value must be between %d and %d", min, max)
+		return 0, problem(ProblemRange, min, max)
 	}
 	return n, nil
 }
@@ -1243,7 +1249,7 @@ func boundedInt(value string, min, max int) (int, error) {
 func boundedFloat(value string, min, max float64) (float64, error) {
 	n, err := strconv.ParseFloat(value, 64)
 	if err != nil || n < min || n > max {
-		return 0, fmt.Errorf("value must be between %g and %g", min, max)
+		return 0, problem(ProblemRange, min, max)
 	}
 	return n, nil
 }
@@ -1253,7 +1259,7 @@ func positiveIntList(value string, min, max int) ([]int, error) {
 		return r == ',' || r == '\u3001' || r == ' ' || r == '\t'
 	})
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("at least one value is required")
+		return nil, problem(ProblemRequired)
 	}
 	values := make([]int, 0, len(fields))
 	for _, field := range fields {
@@ -1332,3 +1338,17 @@ func (c *Config) ToggleUpdateCheck() error {
 
 // FilePath is the resolved config path.
 func (c *Config) FilePath() string { return c.path }
+
+// SourcesFingerprint changes whenever something the providers are built from
+// changes, and only then. The app compares it across an edit to decide whether
+// the providers — and the caches they hold — have to be rebuilt.
+func (c *Config) SourcesFingerprint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, err := json.Marshal(c.Sources)
+	if err != nil {
+		// Unreachable for these plain fields; rebuilding is the safe answer.
+		return time.Now().String()
+	}
+	return string(data)
+}

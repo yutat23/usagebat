@@ -43,6 +43,13 @@ const (
 	KindInput
 	// KindSelect chooses one value from a compact list.
 	KindSelect
+	// KindColor edits a #RRGGBB colour with a picker and its hex value.
+	KindColor
+	// KindStatus is a reading rather than a setting: a service's state, with
+	// Warn set when something needs the user's attention.
+	KindStatus
+	// KindPreview is a rendered image; Value is its data: URL.
+	KindPreview
 )
 
 // Option is one choice in a KindSelect row.
@@ -82,6 +89,18 @@ type Row struct {
 	Placeholder string
 	SubmitLabel string
 	Options     []Option
+	// Done is what the page says once the row has been applied. Empty means
+	// the page's generic "saved".
+	Done string
+	// Confirm asks before applying the row, for actions that cannot be undone.
+	Confirm string
+	// Heavy rows change what the charts show, so the page redraws them after
+	// applying the row instead of keeping the ones it has.
+	Heavy bool
+	// Disabled shows the row without letting it be used; Detail should say why.
+	Disabled bool
+	// Warn marks a KindStatus row that needs attention.
+	Warn bool
 }
 
 // Section is a titled block of rows.
@@ -107,7 +126,15 @@ type Page struct {
 	SettingsLabel  string
 	SavedLabel     string
 	SaveErrorLabel string
-	Sections       []Section
+	// SessionEndedLabel explains a page whose server has gone away.
+	SessionEndedLabel string
+	// Lang is the page's language, for the html element.
+	Lang     string
+	Sections []Section
+	// ChartsDeferred marks a page rendered without its charts. The script asks
+	// for one after every change and keeps the charts it already has, which is
+	// what keeps a checkbox from re-reading the history file.
+	ChartsDeferred bool
 	// Footer is a closing line, typically the project link.
 	Footer     string
 	FooterHref string
@@ -184,6 +211,9 @@ type Server struct {
 	// Render produces the page. It runs per request, so the screen can never
 	// show a value the config no longer holds.
 	Render func() Page
+	// RenderLight produces the page without the expensive parts (the charts).
+	// The script asks for it after a change; nil falls back to Render.
+	RenderLight func() Page
 	// Activate applies the row the user clicked and returns once the change is
 	// saved, so the redirect that follows renders the new state.
 	Activate func(id, value string) error
@@ -383,7 +413,11 @@ func (s *Server) handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		s.renderPage(w)
+		render := s.Render
+		if r.Header.Get("X-Partial") == "light" && s.RenderLight != nil {
+			render = s.RenderLight
+		}
+		s.renderPage(w, render)
 	})
 	mux.HandleFunc("/app.js", func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorize(w, r) {

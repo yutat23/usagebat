@@ -140,8 +140,9 @@ func TestToggleDisplaySourcePersistsAndKeepsOne(t *testing.T) {
 	if err := c.ToggleDisplaySource(model.SourceAntigravity); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ToggleDisplaySource(model.SourceCodex); err != nil {
-		t.Fatal(err)
+	// Refused, and said so: the page reports it rather than claiming a save.
+	if p, ok := AsProblem(c.ToggleDisplaySource(model.SourceCodex)); !ok || p.Code != ProblemLastSource {
+		t.Fatalf("removing the last source: want ProblemLastSource, got %v", p)
 	}
 	if got := c.EnabledDisplaySources(); len(got) != 1 || got[0] != model.SourceCodex {
 		t.Fatalf("last source should stay selected, got %v", got)
@@ -415,4 +416,22 @@ func sameInts(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+// A critical threshold at or above the warning one would leave no room for
+// the warning colour, whichever of the two was edited.
+func TestColorThresholdsKeepTheirOrder(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for key, value := range map[string]string{"colors.criticalBelow": "50", "colors.warnBelow": "20"} {
+		if p, ok := AsProblem(c.SetEditableSetting(key, value)); !ok || p.Code != ProblemThresholdOrder {
+			t.Errorf("%s = %s: want ProblemThresholdOrder, got %v", key, value, p)
+		}
+	}
+	if err := c.SetEditableSetting("colors.criticalBelow", "30"); err != nil {
+		t.Fatal(err)
+	}
+	if c.Colors.WarnBelow != 50 || c.Colors.CriticalBelow != 30 {
+		t.Fatalf("thresholds = %v / %v", c.Colors.WarnBelow, c.Colors.CriticalBelow)
+	}
 }

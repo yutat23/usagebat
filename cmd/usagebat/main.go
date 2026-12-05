@@ -151,6 +151,7 @@ func main() {
 	}
 	// Wired after construction: both callbacks need the app itself.
 	a.settings.Render = a.settingsPage
+	a.settings.RenderLight = a.settingsPageLight
 	a.settings.Activate = a.applySetting
 	a.rebuild()
 
@@ -265,17 +266,6 @@ func (a *app) currentConfig() *config.Config {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.cfg
-}
-
-// mutateConfig applies a change to the live config under the app lock, so a
-// concurrent reload cannot swap the config out from under the click handler and
-// have it persist the pre-reload contents.
-func (a *app) mutateConfig(change func(*config.Config) error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := change(a.cfg); err != nil {
-		log.Printf("save config: %v", err)
-	}
 }
 
 func (a *app) onReady() {
@@ -907,81 +897,103 @@ func tooltip(snap *model.Snapshot, now time.Time, p i18n.Printer) string {
 	return strings.Join(lines, "\n")
 }
 
+// onClick handles a tray menu click. The menu has nowhere to show an error, so
+// a refused or failed change is only logged; the settings page calls perform
+// directly and reports it.
 func (a *app) onClick(id string) {
+	if err := a.perform(id); err != nil {
+		log.Printf("%s: %v", id, err)
+	}
+}
+
+// perform carries out one menu or settings row and says whether it worked.
+func (a *app) perform(id string) error {
 	// Nothing here takes the app lock before dispatching: quitting must not have
 	// to wait for a refresh that is currently blocked in a provider subprocess.
 	switch {
 	case id == idQuit:
 		a.backend.Quit()
-		return
+		return nil
 	case id == idRefresh:
 		// A refresh somebody asked for is worth going to the service for; the
 		// scheduled ones stay cheap.
 		a.authoritative.Store(true)
 		a.requestRefresh()
-		return
+		return nil
 	case id == idSettings:
 		a.openSettings()
-		return
+		return nil
 	case id == idConfig:
-		if err := openPath(a.currentConfig().FilePath()); err != nil {
-			log.Printf("open config: %v", err)
-		}
-		return
+		return openPath(a.currentConfig().FilePath())
 	case id == idHomepage:
-		if err := openPath(homepageURL); err != nil {
-			log.Printf("open homepage: %v", err)
-		}
-		return
+		return openPath(homepageURL)
 	case id == idAutostart:
 		enabled, err := autostart.Enabled()
 		if err == nil {
 			err = autostart.Set(!enabled)
 		}
-		if err != nil {
-			log.Printf("launch at startup: %v", err)
-		}
 		a.requestRefresh()
-		return
+		return err
 	case id == idNotifications:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleBankedResetNotifications() })
+		return a.change(func(c *config.Config) error { return c.ToggleBankedResetNotifications() })
 	case id == idHistory:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleHistory() })
+		return a.change(func(c *config.Config) error { return c.ToggleHistory() })
 	case id == idUpdateCheck:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleUpdateCheck() })
+		return a.change(func(c *config.Config) error { return c.ToggleUpdateCheck() })
 	case id == idLimitAlerts:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleLimitThresholds() })
+		return a.change(func(c *config.Config) error { return c.ToggleLimitThresholds() })
 	case strings.HasPrefix(id, idLanguagePfx):
 		language := strings.TrimPrefix(id, idLanguagePfx)
-		a.mutateConfig(func(c *config.Config) error { return c.SetLanguage(language) })
+		return a.change(func(c *config.Config) error { return c.SetLanguage(language) })
 	case strings.HasPrefix(id, idModePfx):
 		m := config.DisplayMode(strings.TrimPrefix(id, idModePfx))
 		if !m.Valid() {
-			return
+			return fmt.Errorf("unknown display mode %q", m)
 		}
-		a.mutateConfig(func(c *config.Config) error { return c.SetDisplayMode(m) })
+		return a.change(func(c *config.Config) error { return c.SetDisplayMode(m) })
 	case strings.HasPrefix(id, idLimitPfx):
 		parts := strings.Split(strings.TrimPrefix(id, idLimitPfx), ":")
 		if len(parts) != 2 {
-			return
+			return fmt.Errorf("malformed limit row %q", id)
 		}
 		source, choice := parts[0], parts[1]
-		if choice == "auto" {
-			a.mutateConfig(func(c *config.Config) error { return c.SetAutoShortest(source, true) })
-			break
+		switch choice {
+		case "auto":
+			return a.change(func(c *config.Config) error { return c.SetAutoShortest(source, true) })
+		case "manual":
+			return a.change(func(c *config.Config) error { return c.SetAutoShortest(source, false) })
 		}
 		w, ok := model.ParseWindow(choice)
 		if !ok {
-			return
+			return fmt.Errorf("unknown period %q", choice)
 		}
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleWindow(source, w) })
+		return a.change(func(c *config.Config) error { return c.ToggleWindow(source, w) })
 	case strings.HasPrefix(id, idSourcePfx):
 		source := strings.TrimPrefix(id, idSourcePfx)
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleDisplaySource(source) })
-	default:
-		return
+		return a.change(func(c *config.Config) error { return c.ToggleDisplaySource(source) })
+	}
+	return fmt.Errorf("unknown row %q", id)
+}
+
+// change applies a config edit under the app lock and rebuilds only what the
+// edit touched. Providers keep caches that are expensive to refill (a fresh
+// agy reading takes seconds), and the history recorder paces its writes, so a
+// colour change must not throw either away.
+func (a *app) change(edit func(*config.Config) error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sources, recording := a.cfg.SourcesFingerprint(), a.cfg.HistorySettings()
+	if err := edit(a.cfg); err != nil {
+		return err
+	}
+	if a.cfg.SourcesFingerprint() != sources {
+		a.rebuild()
+	}
+	if a.recorder != nil && a.cfg.HistorySettings() != recording {
+		a.recorder = newRecorder(a.cfg)
 	}
 	a.requestRefresh()
+	return nil
 }
 
 func openPath(path string) error {

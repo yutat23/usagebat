@@ -239,7 +239,7 @@ func TestPageRendersEditableInputsAndSelects(t *testing.T) {
 		}}}}
 	}}
 	recorder := httptest.NewRecorder()
-	s.renderPage(recorder)
+	s.renderPage(recorder, s.Render)
 	body := recorder.Body.String()
 	for _, want := range []string{
 		`name="value" type="number" value="90"`, `min="5"`, `max="3600"`, `placeholder="60"`,
@@ -440,4 +440,68 @@ func get(t *testing.T, client *http.Client, target string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+// After a change the script asks for the light page and keeps the charts it
+// already has, so a checkbox does not re-read the history file.
+func TestLightRequestsUseTheLightRenderer(t *testing.T) {
+	s := &Server{
+		Render:      func() Page { return Page{Title: "full"} },
+		RenderLight: func() Page { return Page{Title: "light", ChartsDeferred: true} },
+	}
+	t.Cleanup(func() { s.Close() })
+	raw, err := s.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: &cookieJar{}}
+	if _, err := client.Get(raw); err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + s.Addr()
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/", nil)
+	req.Header.Set("X-Partial", "light")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "<title>light</title>") || !strings.Contains(string(body), `id="charts" data-keep`) {
+		t.Fatalf("light request did not get the light page:\n%s", body)
+	}
+
+	resp, err = client.Get(base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "<title>full</title>") {
+		t.Fatalf("an ordinary request did not get the full page")
+	}
+}
+
+// Rows say what happened, ask before destroying anything, and show the ones
+// that cannot be used as such rather than accepting a click and ignoring it.
+func TestRowsCarryTheirBehaviour(t *testing.T) {
+	s := &Server{Render: func() Page {
+		return Page{Lang: "ja", Sections: []Section{{Aside: true, Rows: []Row{
+			{ID: "refresh", Label: "Refresh", Kind: KindAction, Done: "Refreshed", Heavy: true},
+			{ID: "remove", Label: "Remove", Kind: KindAction, Confirm: "Really?"},
+			{ID: "last", Label: "Last one", Kind: KindToggle, Checked: true, Disabled: true, Detail: "Needed"},
+		}}}}
+	}}
+	recorder := httptest.NewRecorder()
+	s.renderPage(recorder, s.Render)
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`<html lang="ja">`, `data-done="Refreshed"`, `data-full`, `data-confirm="Really?"`,
+		`disabled aria-disabled="true"`, `aria-describedby="note-last"`, `id="note-last"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
 }

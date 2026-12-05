@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -43,25 +44,41 @@ func (a *app) openSettings() {
 // taken effect: the page the browser draws next has to show the new state, not
 // the one it already had.
 func (a *app) applySetting(id, value string) error {
+	err := a.applyRow(id, value)
+	if err == nil {
+		return nil
+	}
+	log.Printf("settings %s: %v", id, err)
+	p := i18n.New(a.currentConfig().LanguageSetting())
+	if errors.Is(err, errRefreshTimeout) {
+		return errors.New(p.T("refreshTimedOut"))
+	}
+	return errors.New(p.Explain(err))
+}
+
+// errRefreshTimeout reports a refresh still running when the page stopped
+// waiting for it. The refresh itself carries on.
+var errRefreshTimeout = errors.New("refresh did not finish in time")
+
+func (a *app) applyRow(id, value string) error {
 	switch id {
 	case idQuit:
 		// The page has no quit row. Nothing that arrives over a socket should
 		// be able to close the app, whatever else it got hold of.
 		return nil
 	case idRefresh:
-		a.refreshAndWait()
-		return nil
+		return a.refreshAndWait()
 	case "profile:add":
-		return a.applyEditableChange(func(c *config.Config) error { return c.AddCodexProfile() })
+		return a.change(func(c *config.Config) error { return c.AddCodexProfile() })
 	case "claude-profile:add":
-		return a.applyEditableChange(func(c *config.Config) error { return c.AddClaudeProfile() })
+		return a.change(func(c *config.Config) error { return c.AddClaudeProfile() })
 	}
 	if strings.HasPrefix(id, "claude-profile:remove:") {
 		index, err := strconv.Atoi(strings.TrimPrefix(id, "claude-profile:remove:"))
 		if err != nil {
 			return fmt.Errorf("invalid Claude profile")
 		}
-		return a.applyEditableChange(func(c *config.Config) error { return c.RemoveClaudeProfile(index) })
+		return a.change(func(c *config.Config) error { return c.RemoveClaudeProfile(index) })
 	}
 	if strings.HasPrefix(id, "claude-profile:move:") {
 		parts := strings.Split(strings.TrimPrefix(id, "claude-profile:move:"), ":")
@@ -78,7 +95,7 @@ func (a *app) applySetting(id, value string) error {
 		} else if parts[1] != "up" {
 			return fmt.Errorf("invalid Claude profile move")
 		}
-		return a.applyEditableChange(func(c *config.Config) error {
+		return a.change(func(c *config.Config) error {
 			return c.MoveClaudeProfile(index, offset)
 		})
 	}
@@ -87,7 +104,7 @@ func (a *app) applySetting(id, value string) error {
 		if err != nil {
 			return fmt.Errorf("invalid profile")
 		}
-		return a.applyEditableChange(func(c *config.Config) error { return c.RemoveCodexProfile(index) })
+		return a.change(func(c *config.Config) error { return c.RemoveCodexProfile(index) })
 	}
 	if strings.HasPrefix(id, "profile:move:") {
 		parts := strings.Split(strings.TrimPrefix(id, "profile:move:"), ":")
@@ -104,32 +121,17 @@ func (a *app) applySetting(id, value string) error {
 		} else if parts[1] != "up" {
 			return fmt.Errorf("invalid profile move")
 		}
-		return a.applyEditableChange(func(c *config.Config) error {
+		return a.change(func(c *config.Config) error {
 			return c.MoveCodexProfile(index, offset)
 		})
 	}
 	if strings.HasPrefix(id, "setting:") {
 		key := strings.TrimPrefix(id, "setting:")
-		return a.applyEditableChange(func(c *config.Config) error {
+		return a.change(func(c *config.Config) error {
 			return c.SetEditableSetting(key, value)
 		})
 	}
-	a.onClick(id)
-	return nil
-}
-
-func (a *app) applyEditableChange(change func(*config.Config) error) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := change(a.cfg); err != nil {
-		return err
-	}
-	// Profiles and history options are represented by runtime objects, so keep
-	// them in step with the values that were just persisted.
-	a.rebuild()
-	a.recorder = newRecorder(a.cfg)
-	a.requestRefresh()
-	return nil
+	return a.perform(id)
 }
 
 // refreshWait bounds how long the settings page will sit on a refresh. A
@@ -139,19 +141,20 @@ const refreshWait = 30 * time.Second
 // refreshAndWait asks the update loop for a collection and waits for it to
 // land. Providers are only ever touched by that loop, so this cannot simply
 // collect here; it watches for the loop to finish a collection instead.
-func (a *app) refreshAndWait() {
+func (a *app) refreshAndWait() error {
 	before := a.collections.Load()
-	a.onClick(idRefresh)
+	if err := a.perform(idRefresh); err != nil {
+		return err
+	}
 
 	deadline := time.Now().Add(refreshWait)
 	for time.Now().Before(deadline) {
 		if a.collections.Load() != before {
-			return
+			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Timed out: the page still renders, just with what was already there.
-	log.Printf("settings: refresh did not finish within %s", refreshWait)
+	return errRefreshTimeout
 }
 
 // settingsPage builds the screen from the live config and the last snapshot.
@@ -159,7 +162,13 @@ func (a *app) refreshAndWait() {
 //
 // Charts and settings share one screen, separated into focused tabs. A change
 // can refresh its panel without opening another browser page.
-func (a *app) settingsPage() webui.Page {
+func (a *app) settingsPage() webui.Page { return a.buildPage(true) }
+
+// settingsPageLight is the page without its charts, which the script asks for
+// after every change and keeps its own charts in place of.
+func (a *app) settingsPageLight() webui.Page { return a.buildPage(false) }
+
+func (a *app) buildPage(withCharts bool) webui.Page {
 	cfg := a.currentConfig()
 	snap := a.snap.Load()
 	if snap == nil {
@@ -184,16 +193,21 @@ func (a *app) settingsPage() webui.Page {
 	}
 
 	page := webui.Page{
-		Title:          p.T("settingsTitle"),
-		Version:        version.String(),
-		OverviewLabel:  p.T("overview"),
-		SettingsLabel:  p.T("settingsNavigation"),
-		SavedLabel:     p.T("saved"),
-		SaveErrorLabel: p.T("saveFailed"),
-		Footer:         p.T("viewOnGitHub"),
-		FooterHref:     homepageURL,
-		Mascot:         webui.Mascot(p.T("settingsTitle")),
-		Sections:       a.chartSections(cfg, snap, p),
+		Title:             p.T("settingsTitle"),
+		Version:           version.String(),
+		OverviewLabel:     p.T("overview"),
+		SettingsLabel:     p.T("settingsNavigation"),
+		SavedLabel:        p.T("saved"),
+		SaveErrorLabel:    p.T("saveFailed"),
+		SessionEndedLabel: p.T("sessionEnded"),
+		Lang:              p.Language(),
+		Footer:            p.T("viewOnGitHub"),
+		FooterHref:        homepageURL,
+		Mascot:            webui.Mascot(p.T("settingsTitle")),
+		ChartsDeferred:    !withCharts,
+	}
+	if withCharts {
+		page.Sections = a.chartSections(cfg, snap, p)
 	}
 	add := func(categoryID, categoryTitle string, s webui.Section) {
 		if len(s.Rows) > 0 {
@@ -406,8 +420,9 @@ func (a *app) settingsPage() webui.Page {
 		other.Rows = append(other.Rows, row)
 	}
 	other.Rows = append(other.Rows,
-		webui.Row{ID: idRefresh, Label: p.T("refreshNow"), Kind: webui.KindAction},
-		webui.Row{ID: idConfig, Label: p.T("openConfig"), Kind: webui.KindAction},
+		webui.Row{ID: idRefresh, Label: p.T("refreshNow"), Kind: webui.KindAction,
+			Done: p.T("refreshed"), Heavy: true},
+		webui.Row{ID: idConfig, Label: p.T("openConfig"), Kind: webui.KindAction, Done: p.T("opened")},
 	)
 	add(generalID, generalTitle, other)
 

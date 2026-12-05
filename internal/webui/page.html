@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,6 +19,7 @@
   --accent: #087567;
   --raised: #fafafa;
   --hover: #f0f0f2;
+  --danger: #be123c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -29,6 +30,7 @@
     --accent: #52c7b8;
     --raised: #232326;
     --hover: #2c2c30;
+    --danger: #fb7185;
   }
 }
 * { box-sizing: border-box; }
@@ -93,16 +95,25 @@ section { margin-bottom: 1.5rem; }
   box-shadow: 0 1px 3px rgb(0 0 0 / .12);
 }
 .tab-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.save-status {
-  display: none;
-  min-height: 1.15rem;
-  margin: -.65rem 0 .4rem;
-  color: var(--accent);
-  font-size: .85rem;
-  text-align: right;
+/* Results appear where the reader is looking, whatever they scrolled to: a
+   status line under the tab bar is out of sight for the dark palette. A save
+   fades out; a failure stays until the next change. */
+.toast {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 30;
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: .55rem .8rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--fg);
+  font-size: .88rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .16);
 }
-.js .save-status { display: block; }
-.save-status.error { color: #be123c; }
+.toast.error { border-left-color: var(--danger); color: var(--danger); }
 .tab-panel { margin-bottom: 1.25rem; }
 .js .tab-panel { display: none; }
 .js .tab-panel.active { display: block; }
@@ -141,14 +152,33 @@ h2 {
   overflow: hidden;
   background: var(--raised);
 }
-.rows > * { border-top: 1px solid var(--line); }
-.rows > *:first-child { border-top: none; }
+/* One item is one setting: its control and the note that explains it. Rules
+   run between settings, never between a field and its own unit. */
+.rows > .item + .item { border-top: 1px solid var(--line); }
 .note {
-  padding: .4rem .75rem .5rem;
+  padding: 0 .75rem .5rem;
   color: var(--dim);
   font-size: .85rem;
 }
-.note.indent, .choice.indent { padding-left: 2.15rem; }
+.item > .note:only-child { padding-top: .45rem; padding-bottom: .45rem; }
+.item.indent .choice, .item.indent .note, .item.indent .action { padding-left: 2.15rem; }
+.item.disabled .choice, .item.disabled .setting-form { opacity: .5; cursor: not-allowed; }
+.item.disabled .note { opacity: .85; }
+.status-text { padding: .5rem .75rem; font-size: .9rem; }
+.status-text.warn { color: var(--danger); }
+.status-detail { display: block; color: var(--dim); font-size: .82rem; margin-top: .1rem; }
+.preview {
+  display: block;
+  margin: .6rem .75rem;
+  max-width: calc(100% - 1.5rem);
+  image-rendering: pixelated;
+}
+.color-pair { display: flex; gap: .4rem; min-width: 0; }
+.color-pair .color-swatch { flex: none; width: 2.4rem; display: none; }
+.js .color-pair .color-swatch { display: block; }
+.color-pair input[type="text"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.chart-summary { margin: .35rem 0 0; color: var(--dim); font-size: .78rem; }
+figure.chart[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A row is a submit button: the click posts the row's id and the server
    decides what it means, exactly as a menu click does. */
@@ -160,14 +190,13 @@ h2 {
   padding: .48rem .75rem;
   background: none;
   border: none;
-  border-top: 1px solid var(--line);
   font: inherit;
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
-.choice:first-child { border-top: none; }
-.choice:hover { background: var(--hover); }
+.choice:hover:not(:disabled) { background: var(--hover); }
+.choice:disabled, .action:disabled { cursor: not-allowed; }
 .choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mark {
   flex: none;
@@ -201,14 +230,12 @@ h2 {
   padding: .48rem .75rem;
   background: none;
   border: none;
-  border-top: 1px solid var(--line);
   font: inherit;
   color: var(--accent);
   text-align: left;
   cursor: pointer;
   text-decoration: none;
 }
-.action:first-child { border-top: none; }
 .action:hover { background: var(--hover); }
 .action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .setting-form {
@@ -229,9 +256,11 @@ h2 {
   color: var(--fg);
   font: inherit;
 }
+/* Lighter than any real value, so an example is never read as a setting. */
 .setting-form input::placeholder {
   color: var(--dim);
-  opacity: 1;
+  opacity: .55;
+  font-style: italic;
 }
 .setting-form input[type="color"] { height: 1.9rem; padding: .18rem; }
 .setting-form input:focus-visible, .setting-form select:focus-visible {
@@ -331,6 +360,8 @@ figure.chart[data-hover] svg { cursor: crosshair; }
   .only-dark { display: block; }
 }
 footer { margin-top: 2.5rem; color: var(--dim); font-size: .85rem; }
+footer a { color: var(--accent); text-decoration: none; }
+footer a:hover { text-decoration: underline; }
 /* Only while a change is in flight. Without it a refresh that goes to the
    service looks like nothing happened for several seconds. */
 body.busy main { opacity: .55; transition: opacity .15s ease-in; }
@@ -345,7 +376,8 @@ body.busy { cursor: progress; }
   </header>
 
   <nav class="tabbar" role="tablist" aria-label="{{.SettingsLabel}}"
-       data-saved-label="{{.SavedLabel}}" data-save-error-label="{{.SaveErrorLabel}}">
+       data-saved-label="{{.SavedLabel}}" data-save-error-label="{{.SaveErrorLabel}}"
+       data-session-ended-label="{{.SessionEndedLabel}}">
     <button class="tab-button" id="tab-overview" type="button" role="tab"
             aria-selected="true" aria-controls="panel-overview" data-tab-target="overview">{{.OverviewLabel}}</button>
     {{range .SettingsGroups}}
@@ -353,11 +385,10 @@ body.busy { cursor: progress; }
               aria-selected="false" aria-controls="panel-{{.ID}}" data-tab-target="{{.ID}}">{{.Title}}</button>
     {{end}}
   </nav>
-  <div class="save-status" id="settings-status" role="status" aria-live="polite"></div>
 
   <div class="tab-panel active" id="panel-overview" role="tabpanel"
        aria-labelledby="tab-overview" data-tab-panel="overview">
-    <div class="col main">
+    <div class="col main" id="charts"{{if .ChartsDeferred}} data-keep{{end}}>
       {{range .Main}}{{template "section" .}}{{end}}
     </div>
   </div>
@@ -379,62 +410,93 @@ body.busy { cursor: progress; }
   </footer>
   {{end}}
 </main>
+<div class="toast" id="settings-status" role="status" aria-live="polite" hidden></div>
 <script src="/app.js" defer></script>
 </body>
 </html>
+
+{{define "formattrs"}} method="post" action="/apply" data-async{{if .Done}} data-done="{{.Done}}"{{end}}{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}{{if .Heavy}} data-full{{end}}{{end}}
+
+{{define "note"}}{{if .Detail}}<div class="note" id="note-{{.ID}}">{{.Detail}}</div>{{end}}{{end}}
 
 {{define "section"}}
 <section>
   {{if .Title}}<h2>{{.Title}}</h2>{{end}}
   <div class="rows{{if .Grid}} grid{{end}}">
     {{range .Rows}}{{$row := .}}
+      {{if eq .Kind 4}}
+        <figure class="chart"{{if .Hover}} data-hover="{{.Hover}}" tabindex="0"{{end}}>
+          {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
+          {{.SVG}}
+          {{if .Detail}}<p class="chart-summary">{{.Detail}}</p>{{end}}
+        </figure>
+      {{else}}
+      <div class="item{{if .Indent}} indent{{end}}{{if .Disabled}} disabled{{end}}">
       {{if eq .Kind 6}}
-        <form class="setting-form" method="post" action="/apply" data-async>
+        <form class="setting-form"{{template "formattrs" .}}>
           <input type="hidden" name="id" value="{{.ID}}">
           <label for="field-{{.ID}}">{{.Label}}</label>
-          <select id="field-{{.ID}}" name="value">
+          <select id="field-{{.ID}}" name="value"{{if .Disabled}} disabled{{end}}{{if .Detail}} aria-describedby="note-{{.ID}}"{{end}}>
             {{range .Options}}<option value="{{.Value}}"{{if eq .Value $row.Value}} selected{{end}}>{{.Label}}</option>{{end}}
           </select>
-          <button class="save" type="submit">{{.SubmitLabel}}</button>
+          <button class="save" type="submit"{{if .Disabled}} disabled{{end}}>{{.SubmitLabel}}</button>
         </form>
-        {{if .Detail}}<div class="note">{{.Detail}}</div>{{end}}
+        {{template "note" .}}
       {{else if eq .Kind 5}}
-        <form class="setting-form" method="post" action="/apply" data-async>
+        <form class="setting-form"{{template "formattrs" .}}>
           <input type="hidden" name="id" value="{{.ID}}">
           <label for="field-{{.ID}}">{{.Label}}</label>
           <input id="field-{{.ID}}" name="value" type="{{.InputType}}" value="{{.Value}}"
                  {{if .Min}}min="{{.Min}}"{{end}} {{if .Max}}max="{{.Max}}"{{end}}
-                 {{if .Step}}step="{{.Step}}"{{end}} {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}>
+                 {{if .Step}}step="{{.Step}}"{{end}} {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
+                 {{if .Disabled}}disabled{{end}} {{if .Detail}}aria-describedby="note-{{.ID}}"{{end}}>
+          <button class="save" type="submit"{{if .Disabled}} disabled{{end}}>{{.SubmitLabel}}</button>
+        </form>
+        {{template "note" .}}
+      {{else if eq .Kind 7}}
+        <form class="setting-form color-form"{{template "formattrs" .}}>
+          <input type="hidden" name="id" value="{{.ID}}">
+          <label for="field-{{.ID}}">{{.Label}}</label>
+          <span class="color-pair">
+            <input class="color-swatch" type="color" value="{{.Value}}" aria-label="{{.Label}}" tabindex="-1">
+            <input id="field-{{.ID}}" name="value" type="text" value="{{.Value}}" pattern="#[0-9A-Fa-f]{6}"
+                   maxlength="7" spellcheck="false" autocomplete="off"{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}>
+          </span>
           <button class="save" type="submit">{{.SubmitLabel}}</button>
         </form>
-        {{if .Detail}}<div class="note">{{.Detail}}</div>{{end}}
-      {{else if eq .Kind 4}}
-        <figure class="chart"{{if .Hover}} data-hover="{{.Hover}}"{{end}}>
-          {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
-          {{.SVG}}
-        </figure>
       {{else if eq .Kind 3}}
-        <div class="note{{if .Indent}} indent{{end}}">{{.Label}}</div>
+        <div class="note">{{.Label}}</div>
+      {{else if eq .Kind 8}}
+        <div class="status-text{{if .Warn}} warn{{end}}">{{.Label}}{{if .Detail}}<span class="status-detail">{{.Detail}}</span>{{end}}</div>
+      {{else if eq .Kind 9}}
+        <img class="preview" src="{{.Value}}" alt="{{.Label}}">
+        {{template "note" .}}
       {{else if eq .Kind 2}}
         {{if .Href}}
           <a class="action" href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>
         {{else}}
-          <form method="post" action="/apply" data-async>
+          <form{{template "formattrs" .}}>
             <input type="hidden" name="id" value="{{.ID}}">
-            <button class="action" type="submit">{{.Label}}</button>
+            <button class="action" type="submit"{{if .Disabled}} disabled{{end}}{{if .Detail}} aria-describedby="note-{{.ID}}"{{end}}>{{.Label}}</button>
           </form>
         {{end}}
+        {{template "note" .}}
       {{else}}
-        <form method="post" action="/apply" data-async>
+        <form{{template "formattrs" .}}>
           <input type="hidden" name="id" value="{{.ID}}">
-          <button class="choice{{if .Indent}} indent{{end}}" type="submit"
-                  role="{{if eq .Kind 1}}radio{{else}}switch{{end}}"
-                  aria-checked="{{if .Checked}}true{{else}}false{{end}}">
+          <button class="choice" type="submit"
+                  role="{{if eq .Kind 1}}radio{{else}}checkbox{{end}}"
+                  aria-checked="{{if .Checked}}true{{else}}false{{end}}"
+                  {{if .Group}}data-group="{{.Group}}"{{end}}
+                  {{if .Disabled}}disabled aria-disabled="true"{{end}}
+                  {{if .Detail}}aria-describedby="note-{{.ID}}"{{end}}>
             <span class="mark {{if eq .Kind 1}}dot{{else}}box{{end}}"></span>
             <span>{{.Label}}</span>
           </button>
         </form>
-        {{if .Detail}}<div class="note{{if .Indent}} indent{{end}}">{{.Detail}}</div>{{end}}
+        {{template "note" .}}
+      {{end}}
+      </div>
       {{end}}
     {{end}}
   </div>
