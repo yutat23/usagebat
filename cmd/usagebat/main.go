@@ -58,7 +58,8 @@ type app struct {
 	// notificationsUnavailable suppresses repeated attempts during a standalone
 	// macOS launch. Such binaries have no application bundle identity, and
 	// UserNotifications raises an Objective-C exception if called directly.
-	notificationsUnavailable bool
+	// It is read by the settings page as well, so it is atomic.
+	notificationsUnavailable atomic.Bool
 
 	// settings serves the browser settings screen. It only listens while the
 	// screen is in use.
@@ -370,12 +371,12 @@ func (a *app) update() {
 	a.recordHistory(cfg, snap, now)
 	a.startUpdateCheck(cfg, now)
 
-	if a.notifier == nil || a.notificationsUnavailable {
+	if a.notifier == nil || a.notificationsUnavailable.Load() {
 		return
 	}
 	events := a.notifier.Due(snap, cfg.BankedResetNotifications(), p, now)
 	events = append(events, a.notifier.DueLimits(
-		watchedGauges(cfg, snap, p), cfg.LimitThresholdSettings(), p, now)...)
+		watchedGauges(a.iconCells(cfg, snap)), cfg.LimitThresholdSettings(), p, now)...)
 	a.deliver(events, now)
 }
 
@@ -387,7 +388,7 @@ func (a *app) deliver(events []notifyengine.Event, now time.Time) {
 		if err := a.backend.Notify(tray.Notification{Title: event.Title, Body: event.Body}); err != nil {
 			log.Printf("notification: %v", err)
 			if errors.Is(err, tray.ErrNotificationsUnavailable) {
-				a.notificationsUnavailable = true
+				a.notificationsUnavailable.Store(true)
 				return
 			}
 			continue
@@ -420,9 +421,9 @@ func serviceName(id string) string {
 
 // watchedGauges are the limits the icon is drawing, which is how the user has
 // already said which ones they care about.
-func watchedGauges(cfg *config.Config, snap *model.Snapshot, p i18n.Printer) []notifyengine.Gauge {
+func watchedGauges(cells []render.Cell) []notifyengine.Gauge {
 	var out []notifyengine.Gauge
-	for _, cell := range displayCells(cfg, snap) {
+	for _, cell := range cells {
 		out = append(out, notifyengine.Gauge{
 			Source: cell.Service, Name: serviceName(cell.Service),
 			Window: cell.Status.Window, Status: cell.Status,
@@ -494,22 +495,26 @@ func (a *app) startUpdateCheck(cfg *config.Config, now time.Time) {
 	if !a.updates.Begin(now, time.Duration(settings.IntervalHours)*time.Hour) {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		release, err := a.updates.Check(ctx, version.String())
-		if err != nil {
-			// Being offline is ordinary. The next check is a whole interval
-			// away, so this cannot fill the log.
-			log.Printf("update check: %v", err)
-			return
-		}
-		if release == nil {
-			return
-		}
-		a.latest.Store(release)
-		a.requestRefresh()
-	}()
+	go a.checkForUpdate()
+}
+
+// checkForUpdate asks GitHub for the latest release, once a check has been
+// claimed.
+func (a *app) checkForUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	release, err := a.updates.Check(ctx, version.String())
+	if err != nil {
+		// Being offline is ordinary. The next check is a whole interval
+		// away, so this cannot fill the log.
+		log.Printf("update check: %v", err)
+		return
+	}
+	if release == nil {
+		return
+	}
+	a.latest.Store(release)
+	a.requestRefresh()
 }
 
 // reloadConfigIfChanged picks up edits made in the config file, so calibrating
@@ -532,8 +537,23 @@ func (a *app) reloadConfigIfChanged() {
 	a.rebuild()
 }
 
-func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+// iconCells are the cells the icon actually draws. The square Windows icon has
+// room for fewer than the menu bar, and in its single layout for one; the
+// limit alerts watch exactly what is drawn, so the two never disagree.
+func (a *app) iconCells(cfg *config.Config, snap *model.Snapshot) []render.Cell {
 	cells := displayCells(cfg, snap)
+	if a.backend == nil || a.backend.Layout() == tray.LayoutStrip {
+		return cells
+	}
+	cells = capSquareCells(cells)
+	if cfg.IconGeometry().WindowsLayout == "single" && len(cells) > 1 {
+		cells = capSquareCellsTo(cells, 1)
+	}
+	return cells
+}
+
+func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+	cells := a.iconCells(cfg, snap)
 	dark := a.backend.Appearance() == tray.AppearanceDark
 	geometry := cfg.IconGeometry()
 	opts := render.Options{
@@ -556,11 +576,10 @@ func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData
 		}
 	}
 
-	square := capSquareCells(cells)
 	data, err := render.ICO(func(size int) *image.RGBA {
 		o := opts
 		o.Scale = 1
-		base := render.SquareCells(square, o, geometry.WindowsLayout).Image
+		base := render.SquareCells(cells, o, geometry.WindowsLayout).Image
 		return render.ResizeNearest(base, size)
 	})
 	if err != nil {
@@ -648,14 +667,18 @@ const squareCellLimit = 3
 // most constrained cells rather than shrinking every bar into a stripe:
 // somebody watching four accounts is watching for the one in trouble.
 func capSquareCells(cells []render.Cell) []render.Cell {
-	if len(cells) <= squareCellLimit {
+	return capSquareCellsTo(cells, squareCellLimit)
+}
+
+func capSquareCellsTo(cells []render.Cell, limit int) []render.Cell {
+	if len(cells) <= limit {
 		return cells
 	}
 	ranked := append([]render.Cell(nil), cells...)
 	sort.SliceStable(ranked, func(i, j int) bool {
 		return ranked[i].Status.RemainingPercent() < ranked[j].Status.RemainingPercent()
 	})
-	return ranked[:squareCellLimit]
+	return ranked[:limit]
 }
 
 // findSource looks for a selection that names one account exactly.

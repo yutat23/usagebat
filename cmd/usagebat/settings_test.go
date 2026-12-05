@@ -301,7 +301,7 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 	known := map[string]bool{
 		idConfig: true, idAutostart: true, idNotifications: true,
 		idHistory: true, idUpdateCheck: true, idLimitAlerts: true,
-		idRefresh: true,
+		idRefresh: true, idTestNotification: true, idClearHistory: true, idCheckUpdateNow: true,
 	}
 	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
 		idServiceMovePfx, idOverviewWindowPfx, idCursorKeyClear, "setting:", "profile:", "claude-profile:"}
@@ -582,5 +582,50 @@ func TestCursorKeyIsNeverRendered(t *testing.T) {
 	}
 	if !cleared {
 		t.Fatal("no way to forget the stored key")
+	}
+}
+
+// A field that only matters while its switch is on is locked while it is off.
+func TestDependentFieldsFollowTheirSwitch(t *testing.T) {
+	a := recordedApp(t)
+	a.cfg.History.Enabled = false
+	a.cfg.UpdateCheck.Enabled = false
+	a.cfg.Notifications.LimitThresholds.Enabled = true
+	rows := map[string]webui.Row{}
+	for _, row := range allRows(a.settingsPage()) {
+		rows[row.ID] = row
+	}
+	for id, locked := range map[string]bool{
+		"setting:history.intervalMinutes":                true,
+		"setting:history.retentionDays":                  true,
+		"setting:updateCheck.intervalHours":              true,
+		"setting:notifications.limitThresholds.percents": false,
+	} {
+		if rows[id].Disabled != locked {
+			t.Errorf("%s disabled = %v, want %v", id, rows[id].Disabled, locked)
+		}
+	}
+}
+
+// Clearing history removes the file the charts are drawn from.
+func TestClearingHistoryEmptiesTheCharts(t *testing.T) {
+	a := recordedApp(t)
+	a.backend = &stubBackend{}
+	if a.recorder.Size() == 0 {
+		t.Fatal("fixture has no history")
+	}
+	if err := a.applySetting(idClearHistory, ""); err != nil {
+		t.Fatal(err)
+	}
+	if a.recorder.Size() != 0 {
+		t.Fatal("history survived")
+	}
+	for _, row := range allRows(a.settingsPage()) {
+		if row.Kind == webui.KindChart {
+			t.Fatal("charts drawn after clearing history")
+		}
+		if row.ID == idClearHistory && !row.Disabled {
+			t.Error("clearing an empty history is still offered")
+		}
 	}
 }

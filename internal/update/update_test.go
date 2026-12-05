@@ -75,6 +75,22 @@ func TestCheckSurfacesAFailedRequest(t *testing.T) {
 	if _, err := c.Check(context.Background(), "0.5.2"); err == nil {
 		t.Fatal("a 403 should be reported, not treated as up to date")
 	}
+	if st := c.Status(); st.Err == nil || !st.LastChecked.IsZero() || st.Checking {
+		t.Fatalf("status after a failure = %+v", st)
+	}
+}
+
+// Checking now ignores the interval, but never starts a second request.
+func TestBeginNowSkipsTheIntervalOnly(t *testing.T) {
+	c := New()
+	now := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
+	if !c.Begin(now, 24*time.Hour) || !c.BeginNow(now.Add(time.Minute)) {
+		t.Fatal("checking now should not wait for the interval")
+	}
+	c.checking = true
+	if c.BeginNow(now.Add(2 * time.Minute)) {
+		t.Fatal("a check was started while one was running")
+	}
 }
 
 // The refresh loop runs every minute; the check must not follow it.

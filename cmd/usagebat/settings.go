@@ -71,6 +71,9 @@ func (a *app) applyRow(id, value string) error {
 	if handled, err := a.applyAccountRow(id, value); handled || err != nil {
 		return err
 	}
+	if handled, err := a.applyDataRow(id); handled {
+		return err
+	}
 	if strings.HasPrefix(id, "claude-profile:remove:") {
 		index, err := strconv.Atoi(strings.TrimPrefix(id, "claude-profile:remove:"))
 		if err != nil {
@@ -211,49 +214,9 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 		add(generalID, generalTitle, s)
 	}
 
-	notifications := webui.Section{Title: p.T("notificationSettings")}
-	notifications.Rows = append(notifications.Rows,
-		webui.Row{ID: idNotifications, Label: p.T("notifications"),
-			Kind: webui.KindToggle, Checked: editable.Notifications.BankedResetExpiry.Enabled},
-		input("notifications.bankedResetExpiry.thresholdHours", p.T("expiryThresholds"),
-			joinInts(editable.Notifications.BankedResetExpiry.ThresholdHours), "text", "", "", p.T("hoursListDetail")),
-		webui.Row{ID: idLimitAlerts, Label: p.T("limitAlerts"),
-			Detail: p.LimitAlertDetail(editable.Notifications.LimitThresholds.Percents),
-			Kind:   webui.KindToggle, Checked: editable.Notifications.LimitThresholds.Enabled},
-		input("notifications.limitThresholds.percents", p.T("remainingThresholds"),
-			joinInts(editable.Notifications.LimitThresholds.Percents), "text", "", "", p.T("percentListDetail")),
-	)
-	add(dataID, dataTitle, notifications)
-
-	historySettings := webui.Section{Title: p.T("historySettings")}
-	historySettings.Rows = append(historySettings.Rows,
-		webui.Row{ID: idHistory, Label: p.T("recordHistory"), Detail: p.T("historyDetail"),
-			Kind: webui.KindToggle, Checked: editable.History.Enabled},
-		input("history.intervalMinutes", p.T("historyInterval"), strconv.Itoa(editable.History.IntervalMinutes),
-			"number", "1", "1440", p.T("minutesDetail")),
-		input("history.retentionDays", p.T("historyRetention"), strconv.Itoa(editable.History.RetentionDays),
-			"number", "1", "3650", p.T("daysDetail")),
-	)
-	add(dataID, dataTitle, historySettings)
-
-	updateSettings := webui.Section{Title: p.T("updateSettings")}
-	updateSettings.Rows = append(updateSettings.Rows,
-		webui.Row{ID: idUpdateCheck, Label: p.T("checkForUpdates"), Detail: p.T("updateDetail"),
-			Kind: webui.KindToggle, Checked: editable.UpdateCheck.Enabled},
-		input("updateCheck.intervalHours", p.T("updateInterval"), strconv.Itoa(editable.UpdateCheck.IntervalHours),
-			"number", "1", "168", p.T("hoursDetail")),
-	)
-	if editable.UpdateCheck.Enabled {
-		if latest := a.latest.Load(); latest != nil {
-			updateSettings.Rows = append(updateSettings.Rows, webui.Row{
-				Label: p.UpdateAvailable(latest.Version), Kind: webui.KindAction, Href: latest.URL, Indent: 1,
-			})
-		} else {
-			updateSettings.Rows = append(updateSettings.Rows,
-				webui.Row{Label: p.T("upToDate"), Kind: webui.KindText, Indent: 1})
-		}
+	for _, s := range a.dataSections(cfg, p, f) {
+		add(dataID, dataTitle, s)
 	}
-	add(dataID, dataTitle, updateSettings)
 
 	for _, s := range a.accountSections(cfg, snap, p, f) {
 		add(accountsID, accountsTitle, s)

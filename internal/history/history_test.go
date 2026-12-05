@@ -176,3 +176,28 @@ func TestDisabledRecorderIsInert(t *testing.T) {
 		t.Fatalf("samples %v, err %v; want nothing", samples, err)
 	}
 }
+
+func TestClearForgetsEverything(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	r := NewAt(path, Options{Interval: time.Minute})
+	snap := &model.Snapshot{Sources: []model.SourceStatus{{
+		ID: model.SourceCodex, Windows: map[model.Window]model.WindowStatus{model.Window5h: {Known: true}},
+	}}}
+	now := time.Now()
+	if _, err := r.Observe(snap, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.Size() == 0 {
+		t.Fatal("nothing was written")
+	}
+	if err := r.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Size() != 0 {
+		t.Fatal("the file survived")
+	}
+	// Recording carries on straight away rather than waiting out the interval.
+	if wrote, err := r.Observe(snap, now.Add(time.Second)); err != nil || !wrote {
+		t.Fatalf("observe after clear = %v, %v", wrote, err)
+	}
+}
