@@ -39,21 +39,36 @@ func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) 
 	if err != nil {
 		return nil, err
 	}
-	// exec copies stderr on a goroutine of its own that only stops at Wait, and
-	// the diagnostics below are read while the process is still running, so the
-	// buffer needs a lock of its own.
+	// exec copies stderr on a goroutine of its own that only stops at Wait, so
+	// the buffer needs a lock of its own.
 	var stderr lockedBuffer
 	cmd.Stderr = &stderr
+	// A grandchild still holding stderr open must not keep Wait from
+	// returning.
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	defer func() {
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
 		_ = stdin.Close()
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
 		_ = cmd.Wait()
-	}()
+	}
+	defer stop()
+	// failed explains an error with what the server printed. The process is
+	// stopped first: until Wait returns, what it wrote just before exiting
+	// may still be in the pipe rather than in the buffer.
+	failed := func(err error) error {
+		stop()
+		return appServerError(err, stderr.String())
+	}
 
 	enc := json.NewEncoder(stdin)
 	dec := json.NewDecoder(bufio.NewReader(stdout))
@@ -69,7 +84,7 @@ func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) 
 		return nil, err
 	}
 	if _, err := waitResponse(dec, 1); err != nil {
-		return nil, appServerError(err, stderr.String())
+		return nil, failed(err)
 	}
 	if err := enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
 		return nil, err
@@ -81,7 +96,7 @@ func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) 
 	}
 	result, err := waitResponse(dec, 2)
 	if err != nil {
-		return nil, appServerError(err, stderr.String())
+		return nil, failed(err)
 	}
 	return parseLiveRateLimits(result)
 }
