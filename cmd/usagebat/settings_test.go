@@ -122,7 +122,7 @@ func TestChartsAndSettingsAreSeparateAreas(t *testing.T) {
 				t.Errorf("setting %q is in the chart column", row.ID)
 			}
 		}
-		if row := section.Rows[0]; (row.Kind == webui.KindChart || row.Kind == webui.KindStatus) && !section.Grid {
+		if row := section.Rows[0]; (row.Kind == webui.KindChart || row.Kind == webui.KindTile) && !section.Grid {
 			t.Errorf("section %q does not tile", section.Title)
 		}
 	}
@@ -141,9 +141,16 @@ func TestChartsAndSettingsAreSeparateAreas(t *testing.T) {
 	}
 }
 
+// The sidebar has a panel per service, in the user's order, then the
+// settings that apply to all of them.
 func TestSettingsPageUsesFocusedNavigationGroups(t *testing.T) {
-	groups := recordedApp(t).settingsPage().SettingsGroups()
-	want := []string{"general", "accounts", "alerts-data", "appearance"}
+	a := recordedApp(t)
+	groups := a.settingsPage().SettingsGroups()
+	var want []string
+	for _, family := range a.cfg.Services() {
+		want = append(want, servicePanel(family))
+	}
+	want = append(want, panelIcon, panelNotifications, panelHistory, panelAppearance, panelGeneral)
 	if len(groups) != len(want) {
 		t.Fatalf("groups = %+v, want %v", groups, want)
 	}
@@ -160,17 +167,17 @@ func TestSettingsPageOffersProfileOrderingControls(t *testing.T) {
 		{Path: "~/.codex-w", Label: "Work"},
 		{Path: "~/.codex-p", Label: "Personal"},
 	}
-	ids := map[string]bool{}
+	rows := map[string]webui.Row{}
 	for _, row := range allRows(a.settingsPage()) {
-		ids[row.ID] = true
+		rows[row.ID] = row
 	}
-	for _, want := range []string{"profile:move:0:down", "profile:move:1:up"} {
-		if !ids[want] {
+	for _, want := range []string{"profile:move:0:down", "profile:move:1:up", "profile:remove:0"} {
+		if row, ok := rows[want]; !ok || row.Disabled {
 			t.Errorf("settings page is missing %q", want)
 		}
 	}
 	for _, impossible := range []string{"profile:move:0:up", "profile:move:1:down"} {
-		if ids[impossible] {
+		if !rows[impossible].Disabled {
 			t.Errorf("settings page offered impossible move %q", impossible)
 		}
 	}
@@ -224,10 +231,22 @@ func TestChartsAreOmittedWhenThereIsNothingToPlot(t *testing.T) {
 	}
 }
 
+// allRows is every row on the page, including those beside section titles,
+// with each button of a segmented, chip or button row as a row of its own
+// carrying the id it posts.
 func allRows(page webui.Page) []webui.Row {
 	var out []webui.Row
 	for _, section := range page.Sections {
-		out = append(out, section.Rows...)
+		for _, row := range append(append([]webui.Row(nil), section.Tools...), section.Rows...) {
+			out = append(out, row)
+			if row.Kind != webui.KindSegment && row.Kind != webui.KindChips && row.Kind != webui.KindButtons {
+				continue
+			}
+			for _, option := range row.Options {
+				out = append(out, webui.Row{ID: option.Value, Label: option.Label, Detail: row.Detail,
+					Kind: row.Kind, Checked: option.Checked, Disabled: option.Disabled})
+			}
+		}
 	}
 	return out
 }
@@ -285,7 +304,7 @@ func TestSettingsPageKeepsDisplayPickers(t *testing.T) {
 	for _, want := range []string{
 		idSourcePfx + model.SourceClaudeCode,
 		idLimitPfx + model.SourceClaudeCode + ":auto",
-		idLimitPfx + model.SourceClaudeCode + ":" + string(model.Window5h),
+		idLimitPfx + model.SourceClaudeCode + ":manual",
 		idModePfx + string(config.ModeBoth),
 		idLanguagePfx + "auto",
 	} {
@@ -306,21 +325,16 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
 		idServiceMovePfx, idOverviewWindowPfx, idResetColorsPfx, "setting:", "profile:", "claude-profile:"}
 
-	for _, section := range recordedApp(t).settingsPage().Sections {
-		for _, row := range section.Rows {
-			if row.ID == "" {
-				continue
-			}
-			if known[row.ID] {
-				continue
-			}
-			handled := false
-			for _, prefix := range prefixes {
-				handled = handled || strings.HasPrefix(row.ID, prefix)
-			}
-			if !handled {
-				t.Errorf("row %q has no handler", row.ID)
-			}
+	for _, row := range allRows(recordedApp(t).settingsPage()) {
+		if row.ID == "" || known[row.ID] {
+			continue
+		}
+		handled := false
+		for _, prefix := range prefixes {
+			handled = handled || strings.HasPrefix(row.ID, prefix)
+		}
+		if !handled {
+			t.Errorf("row %q has no handler", row.ID)
 		}
 	}
 }
@@ -389,46 +403,68 @@ func TestOnlyChangesToSourcesRebuildProviders(t *testing.T) {
 	}
 }
 
-// The General tab lists services in the order the user chose, and a service
-// moved to the top loses the row that would move it further up.
-func TestGeneralTabFollowsServiceOrder(t *testing.T) {
+// The sidebar lists services in the order the user chose, the icon panel
+// can only move the first one down, and the icon's size or layout is offered
+// only where the tray can use it.
+func TestServicesFollowTheirOrder(t *testing.T) {
 	a := recordedApp(t)
 	a.cfg.ServiceOrder = []string{model.SourceCursor, model.SourceClaudeCode, model.SourceCodex, model.SourceAntigravity}
-	var titles []string
-	ids := map[string]bool{}
-	for _, section := range a.settingsPage().Sections {
-		if section.CategoryID != "general" {
-			continue
-		}
-		titles = append(titles, section.Title)
-		for _, row := range section.Rows {
-			ids[row.ID] = true
+	page := a.settingsPage()
+	var services []string
+	for _, item := range page.Nav {
+		if strings.HasPrefix(item.ID, "service-") {
+			services = append(services, item.Title)
 		}
 	}
-	if len(titles) < 4 || titles[0] != "Cursor" || titles[1] != "Claude Code" {
-		t.Fatalf("general sections = %v, want Cursor first", titles)
+	if len(services) != 4 || services[0] != "Cursor" || services[1] != "Claude Code" {
+		t.Fatalf("sidebar services = %v, want Cursor first", services)
 	}
-	if ids[idServiceMovePfx+model.SourceCursor+":up"] || !ids[idServiceMovePfx+model.SourceCursor+":down"] {
+	if groups := page.SettingsGroups(); groups[0].ID != servicePanel(model.SourceCursor) {
+		t.Errorf("first panel = %s, want Cursor's", groups[0].ID)
+	}
+	rows := map[string]webui.Row{}
+	for _, row := range allRows(page) {
+		rows[row.ID] = row
+	}
+	if !rows[idServiceMovePfx+model.SourceCursor+":up"].Disabled || rows[idServiceMovePfx+model.SourceCursor+":down"].Disabled {
 		t.Error("the first service should only move down")
 	}
-	if ids["setting:icon.windowsLayout"] {
+	offered := func(prefix string) bool {
+		for _, row := range allRows(a.settingsPage()) {
+			if strings.HasPrefix(row.ID, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	if offered("setting:icon.windowsLayout") {
 		t.Error("the Windows layout is offered without a square tray icon")
 	}
 	a.backend = &stubBackend{layout: tray.LayoutSquare}
-	found := false
-	for _, row := range allRows(a.settingsPage()) {
-		found = found || row.ID == "setting:icon.windowsLayout"
-	}
-	if !found {
+	if !offered("setting:icon.windowsLayout=") {
 		t.Error("the Windows layout is missing for a square tray icon")
 	}
 	a.backend = &stubBackend{layout: tray.LayoutStrip}
-	found = false
-	for _, row := range allRows(a.settingsPage()) {
-		found = found || row.ID == "setting:icon.dotSize"
-	}
-	if !found {
+	if !offered("setting:icon.dotSize=") {
 		t.Error("the menu bar icon size is missing for a strip icon")
+	}
+}
+
+// A segmented choice posts its value in its id, and that sets the value.
+func TestSegmentedChoicesSetTheirValue(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, backend: &stubBackend{}, refresh: make(chan struct{}, 1)}
+	if err := a.applySetting(settingChoice("overview.rangeDays", "3"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if days, _ := a.cfg.OverviewSettings(); days != 3 {
+		t.Fatalf("range = %d days, want 3", days)
 	}
 }
 
@@ -443,9 +479,8 @@ func TestPeriodRowsExplainWhatTheyCannotDo(t *testing.T) {
 	for _, row := range allRows(a.settingsPage()) {
 		rows[row.ID] = row
 	}
-	five := rows[idLimitPfx+model.SourceClaudeCode+":5h"]
-	if !five.Disabled {
-		t.Error("periods should be disabled while automatic is on")
+	if _, ok := rows[idLimitPfx+model.SourceClaudeCode+":5h"]; ok {
+		t.Error("periods should not be offered while automatic is on")
 	}
 	if rows[idLimitPfx+model.SourceClaudeCode+":auto"].Detail == "" {
 		t.Error("automatic should say which period it picked")
@@ -503,12 +538,12 @@ func TestStatusCardsCoverEveryAccount(t *testing.T) {
 	}})
 	cards := map[string]webui.Row{}
 	for _, row := range a.settingsPage().Main()[0].Rows {
-		if row.Kind == webui.KindStatus {
+		if row.Kind == webui.KindTile {
 			cards[row.Label] = row
 		}
 	}
-	if got := cards["Claude Code"].Lines; len(got) != 1 || !strings.Contains(got[0], "62% left") {
-		t.Errorf("Claude card = %v", got)
+	if c := cards["Claude Code"]; c.Big != "62%" || len(c.Meters) != 1 || c.Meters[0].Text != "62%" || c.Meters[0].Level != "good" {
+		t.Errorf("Claude card = %+v", c)
 	}
 	if c := cards["Cursor"]; !c.Warn || len(c.Lines) < 2 || !strings.Contains(c.Lines[1], "agent login") {
 		t.Errorf("Cursor card = %+v, want a warning with the sign-in remedy", c)
@@ -644,10 +679,16 @@ func TestAppearanceTabPreviewsAndResets(t *testing.T) {
 	t.Setenv("HOME", dir)
 	a := recordedApp(t)
 	previews := 0
-	for _, row := range allRows(a.settingsPage()) {
-		if row.Kind == webui.KindPreview && strings.HasPrefix(string(row.Image), "data:image/png;base64,") {
-			previews++
+	page := a.settingsPage()
+	for _, section := range page.Sections {
+		for _, row := range section.Rows {
+			if section.CategoryID == panelAppearance && row.Kind == webui.KindPreview &&
+				strings.HasPrefix(string(row.Image), "data:image/png;base64,") {
+				previews++
+			}
 		}
+	}
+	for _, row := range allRows(page) {
 		if row.ID == idResetColorsPfx+"light" && !row.Disabled {
 			t.Error("restoring colours that are already the defaults is offered")
 		}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,97 +21,95 @@ const (
 	idCheckUpdateNow   = "update-check:now"
 )
 
-// dataSections is the Alerts & data tab: notifications, the local history and
-// the update check.
-func (a *app) dataSections(cfg *config.Config, p i18n.Printer, f fields) []webui.Section {
+// notificationSections is the Notifications panel: the two kinds of alert,
+// each with the times it fires, and a way to see one.
+func (a *app) notificationSections(cfg *config.Config, p i18n.Printer, f fields) []webui.Section {
 	editable := cfg.EditableSettings()
-	// A field that only matters while its switch is on is shown but locked
-	// while it is off, so the switch reads as the thing to change first.
-	locked := func(row webui.Row, on bool) webui.Row {
-		row.Disabled = !on
-		return row
-	}
-
-	notifications := webui.Section{Title: p.T("notificationSettings")}
+	var out []webui.Section
 	if a.notificationsUnavailable.Load() {
-		notifications.Rows = append(notifications.Rows, webui.Row{
+		out = append(out, webui.Section{Rows: []webui.Row{{
 			Kind: webui.KindStatus, Warn: true,
 			Label: p.T("notificationsUnavailable"), Detail: p.T("notificationsUnavailableDetail"),
-		})
+		}}})
 	}
-	banked := editable.Notifications.BankedResetExpiry
+
+	// A field that only matters while its switch is on is shown but locked
+	// while it is off, so the switch reads as the thing to change first.
 	limits := editable.Notifications.LimitThresholds
-	notifications.Rows = append(notifications.Rows,
-		webui.Row{ID: idNotifications, Label: p.T("notifications"), Detail: p.T("notificationsDetail"),
-			Kind: webui.KindToggle, Checked: banked.Enabled},
-		locked(f.input("notifications.bankedResetExpiry.thresholdHours", p.T("expiryThresholds"),
-			joinInts(banked.ThresholdHours), "text", "", "", p.T("hoursListDetail")), banked.Enabled),
-		webui.Row{ID: idLimitAlerts, Label: p.T("limitAlerts"), Detail: p.T("limitAlertsDetail"),
+	percents := f.input("notifications.limitThresholds.percents", p.T("remainingThresholds"),
+		joinInts(limits.Percents), "text", "", "", p.T("percentListDetail"))
+	percents.Unit, percents.Disabled = "%", !limits.Enabled
+	out = append(out, webui.Section{Title: p.T("limitAlertsTitle"), Rows: []webui.Row{
+		{ID: idLimitAlerts, Label: p.T("limitAlerts"), Detail: p.T("limitAlertsDetail"),
 			Kind: webui.KindToggle, Checked: limits.Enabled},
-		locked(f.input("notifications.limitThresholds.percents", p.T("remainingThresholds"),
-			joinInts(limits.Percents), "text", "", "", p.T("percentListDetail")), limits.Enabled),
-		webui.Row{ID: idTestNotification, Label: p.T("testNotification"), Kind: webui.KindAction,
-			Done: p.T("testNotificationSent")},
-	)
+		percents,
+	}})
 
-	recording := editable.History
-	history := webui.Section{Title: p.T("historySettings")}
-	history.Rows = append(history.Rows,
-		webui.Row{ID: idHistory, Label: p.T("recordHistory"), Detail: p.T("historyDetail"),
-			Kind: webui.KindToggle, Checked: recording.Enabled, Heavy: true},
-		locked(f.input("history.intervalMinutes", p.T("historyInterval"), strconv.Itoa(recording.IntervalMinutes),
-			"number", "1", "1440", p.T("minutesDetail")), recording.Enabled),
-		locked(f.input("history.retentionDays", p.T("historyRetention"), strconv.Itoa(recording.RetentionDays),
-			"number", "1", "3650", p.T("daysDetail")), recording.Enabled),
-	)
-	if a.recorder != nil && a.recorder.Path() != "" {
-		size := a.recorder.Size()
-		history.Rows = append(history.Rows,
-			webui.Row{Kind: webui.KindStatus, Label: p.T("historyFile"),
-				Detail: tildePath(a.recorder.Path()) + " · " + formatBytes(size)},
-			webui.Row{ID: idClearHistory, Label: p.T("clearHistory"), Kind: webui.KindAction,
-				Confirm: p.T("confirmClearHistory"), Done: p.T("removed"), Heavy: true, Disabled: size == 0},
-		)
-	}
+	banked := editable.Notifications.BankedResetExpiry
+	hours := f.input("notifications.bankedResetExpiry.thresholdHours", p.T("expiryThresholds"),
+		joinInts(banked.ThresholdHours), "text", "", "", p.T("hoursListDetail"))
+	hours.Unit, hours.Disabled = p.T("unitHoursBefore"), !banked.Enabled
+	out = append(out, webui.Section{Title: p.T("bankedAlertsTitle"), Rows: []webui.Row{
+		{ID: idNotifications, Label: p.T("notifications"), Detail: p.T("notificationsDetail"),
+			Kind: webui.KindToggle, Checked: banked.Enabled},
+		hours,
+	}})
 
-	check := editable.UpdateCheck
-	updates := webui.Section{Title: p.T("updateSettings")}
-	updates.Rows = append(updates.Rows,
-		webui.Row{ID: idUpdateCheck, Label: p.T("checkForUpdates"), Detail: p.T("updateDetail"),
-			Kind: webui.KindToggle, Checked: check.Enabled},
-		locked(f.input("updateCheck.intervalHours", p.T("updateInterval"), strconv.Itoa(check.IntervalHours),
-			"number", "1", "168", p.T("hoursDetail")), check.Enabled),
-	)
-	if check.Enabled && a.updates != nil {
-		updates.Rows = append(updates.Rows, a.updateStatus(p)...)
-	}
-	return []webui.Section{notifications, history, updates}
+	return append(out, webui.Section{Rows: []webui.Row{{
+		ID: idTestNotification, Label: p.T("testNotification"), Detail: p.T("testNotificationDetail"),
+		Kind: webui.KindAction, Button: p.T("send"), Done: p.T("testNotificationSent"),
+	}}})
 }
 
-// updateStatus says what the last check found, and offers another.
-func (a *app) updateStatus(p i18n.Printer) []webui.Row {
-	var rows []webui.Row
-	st := a.updates.Status()
-	switch latest := a.latest.Load(); {
-	case latest != nil:
-		rows = append(rows, webui.Row{
-			Label: p.UpdateAvailable(latest.Version), Kind: webui.KindAction, Href: latest.URL,
-		})
-	case st.Checking:
-		rows = append(rows, webui.Row{Kind: webui.KindStatus, Label: p.T("updateChecking")})
-	case st.Err != nil:
-		rows = append(rows, webui.Row{Kind: webui.KindStatus, Warn: true,
-			Label: p.T("updateCheckFailed"), Detail: st.Err.Error()})
-	case !st.LastChecked.IsZero():
-		rows = append(rows, webui.Row{Kind: webui.KindStatus, Label: p.T("upToDate"),
-			Detail: fmt.Sprintf(p.T("lastChecked"), st.LastChecked.Local().Format("1/2 15:04"))})
-	default:
-		rows = append(rows, webui.Row{Kind: webui.KindStatus, Label: p.T("updateNotChecked")})
+// historySections is the History panel: whether usage is recorded, how
+// often and for how long, and the file it goes to.
+func (a *app) historySections(cfg *config.Config, p i18n.Printer, f fields) []webui.Section {
+	recording := cfg.EditableSettings().History
+	interval := f.number("history.intervalMinutes", p.T("historyInterval"), recording.IntervalMinutes,
+		1, 1440, p.T("unitMinutes"), "")
+	retention := f.number("history.retentionDays", p.T("historyRetention"), recording.RetentionDays,
+		1, 3650, p.T("unitDays"), p.T("retentionDetail"))
+	interval.Disabled, retention.Disabled = !recording.Enabled, !recording.Enabled
+	out := []webui.Section{{Rows: []webui.Row{
+		{ID: idHistory, Label: p.T("recordHistory"), Detail: p.T("historyDetail"),
+			Kind: webui.KindToggle, Checked: recording.Enabled, Heavy: true},
+		interval, retention,
+	}}}
+
+	if a.recorder != nil && a.recorder.Path() != "" {
+		size := a.recorder.Size()
+		out = append(out, webui.Section{Title: p.T("historyFile"), Rows: []webui.Row{
+			{Kind: webui.KindStatus, Label: formatBytes(size), Detail: tildePath(a.recorder.Path())},
+			{ID: idClearHistory, Label: p.T("clearHistory"), Detail: p.T("clearHistoryDetail"),
+				Kind: webui.KindAction, Button: p.T("delete"), Danger: true,
+				Confirm: p.T("confirmClearHistory"), Done: p.T("removed"), Heavy: true, Disabled: size == 0},
+		}})
 	}
-	return append(rows, webui.Row{
-		ID: idCheckUpdateNow, Label: p.T("checkNow"), Kind: webui.KindAction,
-		Done: p.T("checked"), Disabled: st.Checking,
-	})
+	return out
+}
+
+// updateStatus says what the last check found, on the row that checks
+// again; an update found is a link to it instead.
+func (a *app) updateStatus(p i18n.Printer) webui.Row {
+	st := a.updates.Status()
+	if latest := a.latest.Load(); latest != nil {
+		return webui.Row{Label: p.UpdateAvailable(latest.Version), Kind: webui.KindAction,
+			Href: latest.URL, Button: p.T("download")}
+	}
+	row := webui.Row{ID: idCheckUpdateNow, Kind: webui.KindAction, Button: p.T("checkNow"),
+		Done: p.T("checked"), Disabled: st.Checking}
+	switch {
+	case st.Checking:
+		row.Label = p.T("updateChecking")
+	case st.Err != nil:
+		row.Label, row.Detail, row.Warn = p.T("updateCheckFailed"), st.Err.Error(), true
+	case !st.LastChecked.IsZero():
+		row.Label = p.T("upToDate")
+		row.Detail = fmt.Sprintf(p.T("lastChecked"), st.LastChecked.Local().Format("1/2 15:04"))
+	default:
+		row.Label = p.T("updateNotChecked")
+	}
+	return row
 }
 
 // applyDataRow handles the Alerts & data tab's own actions.

@@ -19,23 +19,22 @@ import (
 // idResetColorsPfx restores one theme's colours: "colors:reset:dark".
 const idResetColorsPfx = "colors:reset:"
 
-// appearanceSections is the Appearance tab: a preview of the icon in both
-// themes, each theme's colours, and the thresholds that pick between them.
+// appearanceSections is the Appearance panel: a preview of the icon, the
+// thresholds that pick a gauge's colour, and each theme's colours side by
+// side.
 func (a *app) appearanceSections(cfg *config.Config, p i18n.Printer, f fields) []webui.Section {
 	editable := cfg.EditableSettings()
-	preview := webui.Section{Title: p.T("iconPreview")}
-	for _, theme := range []struct {
-		key  string
-		dark bool
-	}{{"light", false}, {"dark", true}} {
-		if img := previewIcon(cfg, theme.dark); img != "" {
-			preview.Rows = append(preview.Rows, webui.Row{
-				Kind: webui.KindPreview, Image: img, Group: theme.key,
-				Label: p.T(theme.key + "Colors"),
-			})
-		}
+	out := []webui.Section{previewSection(cfg, p)}
+
+	threshold := func(key, label string, value float64, detail string) webui.Row {
+		row := f.input(key, label, strconv.FormatFloat(value, 'f', -1, 64), "number", "1", "100", p.T(detail))
+		row.Unit, row.Heavy = "%", true
+		return row
 	}
-	out := []webui.Section{preview}
+	out = append(out, webui.Section{Title: p.T("colorThresholds"), Rows: []webui.Row{
+		threshold("colors.warnBelow", p.T("warnBelow"), editable.Colors.WarnBelow, "warnBelowDetail"),
+		threshold("colors.criticalBelow", p.T("criticalBelow"), editable.Colors.CriticalBelow, "criticalBelowDetail"),
+	}})
 
 	colorFields := []struct{ key, label string }{
 		{"good", "colorGood"}, {"warn", "colorWarn"}, {"critical", "colorCritical"},
@@ -51,7 +50,7 @@ func (a *app) appearanceSections(cfg *config.Config, p i18n.Printer, f fields) [
 		{"dark", p.T("darkColors"), editable.Colors.Dark, defaults.Dark}} {
 		values := themeValues(theme.colors)
 		shipped := themeValues(theme.shipped)
-		section := webui.Section{Title: theme.title}
+		section := webui.Section{Title: theme.title, Half: true}
 		section.Rows = append(section.Rows, contrastRow(theme.colors, p))
 		for _, field := range colorFields {
 			section.Rows = append(section.Rows, webui.Row{
@@ -60,20 +59,14 @@ func (a *app) appearanceSections(cfg *config.Config, p i18n.Printer, f fields) [
 				SubmitLabel: p.T("save"), Heavy: true,
 			})
 		}
-		section.Rows = append(section.Rows, webui.Row{
+		section.Tools = []webui.Row{{
 			ID: idResetColorsPfx + theme.key, Label: p.T("resetColors"), Kind: webui.KindAction,
-			Confirm: fmt.Sprintf(p.T("confirmResetColors"), theme.title), Done: p.T("reset"), Heavy: true,
-			Disabled: theme.colors == theme.shipped,
-		})
+			Button: p.T("resetShort"), Confirm: fmt.Sprintf(p.T("confirmResetColors"), theme.title),
+			Done: p.T("reset"), Heavy: true, Disabled: theme.colors == theme.shipped,
+		}}
 		out = append(out, section)
 	}
-
-	warn := f.input("colors.warnBelow", p.T("warnBelow"),
-		strconv.FormatFloat(editable.Colors.WarnBelow, 'f', -1, 64), "number", "1", "100", p.T("warnBelowDetail"))
-	critical := f.input("colors.criticalBelow", p.T("criticalBelow"),
-		strconv.FormatFloat(editable.Colors.CriticalBelow, 'f', -1, 64), "number", "1", "100", p.T("criticalBelowDetail"))
-	warn.Heavy, critical.Heavy = true, true
-	return append(out, webui.Section{Title: p.T("colorThresholds"), Rows: []webui.Row{warn, critical}})
+	return out
 }
 
 func themeValues(t config.ThemeColors) map[string]string {

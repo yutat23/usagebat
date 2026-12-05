@@ -35,8 +35,8 @@
   }
 
   function label(name) {
-    var tabs = document.querySelector(".tabbar");
-    return tabs ? tabs.getAttribute("data-" + name + "-label") || "" : "";
+    var nav = document.querySelector("[data-saved-label]");
+    return nav ? nav.getAttribute("data-" + name + "-label") || "" : "";
   }
 
   function selectTab(id, updateHash) {
@@ -59,6 +59,7 @@
     }
     if (updateHash && window.history && window.history.replaceState) {
       window.history.replaceState(null, "", "#" + id);
+      window.scrollTo(0, 0);
     }
   }
 
@@ -75,8 +76,8 @@
         var at = all.indexOf(event.currentTarget);
         var next;
         switch (event.key) {
-          case "ArrowRight": next = all[(at + 1) % all.length]; break;
-          case "ArrowLeft": next = all[(at - 1 + all.length) % all.length]; break;
+          case "ArrowDown": case "ArrowRight": next = all[(at + 1) % all.length]; break;
+          case "ArrowUp": case "ArrowLeft": next = all[(at - 1 + all.length) % all.length]; break;
           case "Home": next = all[0]; break;
           case "End": next = all[all.length - 1]; break;
           default: return;
@@ -88,10 +89,34 @@
     }
   }
 
-  // Radios behave as one group: arrow keys move the choice, as they do in a
-  // native radio group, and only the chosen one sits in the tab order.
+  // A segmented control is one radio group: arrow keys move the choice and
+  // only the chosen segment sits in the tab order.
+  function bindSegments() {
+    var groups = document.querySelectorAll(".segmented");
+    for (var i = 0; i < groups.length; i++) {
+      var buttons = Array.prototype.slice.call(groups[i].querySelectorAll('button[role="radio"]'));
+      var checked = buttons.filter(function (b) { return b.getAttribute("aria-checked") === "true"; })[0] || buttons[0];
+      buttons.forEach(function (b) {
+        b.tabIndex = b === checked ? 0 : -1;
+        b.addEventListener("keydown", function (event) {
+          var members = Array.prototype.slice.call(
+            event.currentTarget.form.querySelectorAll('button[role="radio"]')).filter(function (r) { return !r.disabled; });
+          var at = members.indexOf(event.currentTarget);
+          var next;
+          if (event.key === "ArrowDown" || event.key === "ArrowRight") next = members[(at + 1) % members.length];
+          else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = members[(at - 1 + members.length) % members.length];
+          else return;
+          event.preventDefault();
+          next.focus();
+          enqueue(next.form, next);
+        });
+      });
+    }
+  }
+
+  // Lone radio rows behave as one group the same way.
   function bindRadios() {
-    var radios = document.querySelectorAll('.choice[role="radio"][data-group]');
+    var radios = document.querySelectorAll('.switch-row[role="radio"][data-group]');
     for (var i = 0; i < radios.length; i++) {
       var radio = radios[i];
       var group = groupOf(radio);
@@ -117,16 +142,17 @@
   function groupOf(radio) {
     var name = radio.getAttribute("data-group");
     return Array.prototype.slice.call(
-      document.querySelectorAll('.choice[role="radio"][data-group="' + name + '"]'));
+      document.querySelectorAll('.switch-row[role="radio"][data-group="' + name + '"]'));
   }
 
   // Rows carry their own colour picker and hex field; either edits the value.
   function bindColors() {
-    var pairs = document.querySelectorAll(".color-pair");
+    var pairs = document.querySelectorAll(".color-field");
     for (var i = 0; i < pairs.length; i++) {
       (function (pair) {
         var swatch = pair.querySelector(".color-swatch");
         var text = pair.querySelector('input[name="value"]');
+        swatch = swatch || pair.querySelector(".swatch");
         if (!swatch || !text) return;
         swatch.addEventListener("input", function () { text.value = swatch.value.toUpperCase(); });
         swatch.addEventListener("change", function () {
@@ -182,6 +208,11 @@
           }
         }
         here.replaceWith(fresh);
+        // The sidebar follows the service order and each service's state,
+        // and its buttons are bound again below, so it is swapped too.
+        var freshNav = next.querySelector('.sidebar [role="tablist"]');
+        var hereNav = document.querySelector('.sidebar [role="tablist"]');
+        if (freshNav && hereNav) hereNav.replaceWith(freshNav);
         for (var j = 0; j < edits.length; j++) {
           var field = document.getElementById(edits[j][0]);
           if (field) field.value = edits[j][1];
@@ -194,13 +225,20 @@
       });
   }
 
-  function enqueue(form) {
-    var confirmText = form.getAttribute("data-confirm");
+  // A form with several buttons posts the id of the one pressed, and that
+  // button may carry its own question and its own word for "done".
+  function enqueue(form, button) {
+    var own = function (name) {
+      return (button && button.getAttribute(name)) || form.getAttribute(name);
+    };
+    var confirmText = own("data-confirm");
     if (confirmText && !window.confirm(confirmText)) return;
+    var body = new URLSearchParams(new FormData(form));
+    if (button && button.name) body.set(button.name, button.value);
     queue.push({
       action: form.action,
-      body: new URLSearchParams(new FormData(form)),
-      done: form.getAttribute("data-done") || label("saved"),
+      body: body,
+      done: own("data-done") || label("saved"),
       full: form.hasAttribute("data-full"),
     });
     if (!running) runQueue();
@@ -258,9 +296,13 @@
       forms[i].addEventListener("submit", function (event) {
         event.preventDefault();
         var form = event.currentTarget;
-        if (form.querySelector("button:disabled")) return;
-        enqueue(form);
+        var button = event.submitter && event.submitter.name ? event.submitter : null;
+        if (button ? button.disabled : form.querySelector('button[type="submit"]:disabled')) return;
+        enqueue(form, button);
       });
+      // A field with its own button (adding an account by path) waits for it;
+      // every other field saves as soon as it is changed.
+      if (forms[i].hasAttribute("data-manual")) continue;
       var fields = forms[i].querySelectorAll('input[name="value"], select[name="value"]');
       for (var j = 0; j < fields.length; j++) {
         fields[j].addEventListener("change", function (event) {
@@ -270,6 +312,7 @@
       }
     }
     bindTabs();
+    bindSegments();
     bindRadios();
     bindColors();
     bindCharts();

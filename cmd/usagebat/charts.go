@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,49 +30,94 @@ const (
 // keeps are offered.
 var rangeChoices = []int{1, 3, 7, 14, 30, 90}
 
-// overviewSections is the Overview tab: where every service stands now, what
-// the charts show, and the charts.
+// overviewSections is the Overview panel: a tile per account saying where
+// it stands now, then the charts of how it got there.
 func (a *app) overviewSections(cfg *config.Config, snap *model.Snapshot, p i18n.Printer, f fields) []webui.Section {
 	now := time.Now()
 	sections := []webui.Section{a.statusSection(cfg, snap, now, p)}
-	sections = append(sections, chartControls(cfg, p, f))
 	return append(sections, a.chartSections(cfg, snap, now, p)...)
 }
 
-// statusSection is one card per account: what is left, when it resets, and
-// what went wrong if anything did.
+// statusSection is a tile per account, in the user's service order, with
+// the refresh beside its title.
 func (a *app) statusSection(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) webui.Section {
 	section := webui.Section{Title: p.T("statusNow"), Grid: true}
-	for _, src := range snap.Sources {
-		section.Rows = append(section.Rows, statusCard(src, now, p))
+	if at := refreshedAt(snap, p); at != "" {
+		section.Tools = append(section.Tools, webui.Row{Kind: webui.KindText, Label: at})
 	}
-	section.Rows = append(section.Rows, webui.Row{
+	section.Tools = append(section.Tools, webui.Row{
 		ID: idRefresh, Label: p.T("refreshNow"), Kind: webui.KindAction,
-		Detail: refreshedAt(snap, p), Done: p.T("refreshed"), Heavy: true,
+		Button: p.T("refreshButton"), Done: p.T("refreshed"), Heavy: true,
 	})
+	rank := map[string]int{}
+	for i, family := range cfg.Services() {
+		rank[family] = i
+	}
+	sources := append([]model.SourceStatus(nil), snap.Sources...)
+	sort.SliceStable(sources, func(i, j int) bool {
+		return rank[sourceFamily(sources[i].ID)] < rank[sourceFamily(sources[j].ID)]
+	})
+	palette := cfg.Palette()
+	for _, src := range sources {
+		section.Rows = append(section.Rows, statusTile(src, palette, now, p))
+	}
+	if len(section.Rows) == 0 {
+		section.Rows = []webui.Row{{Kind: webui.KindText, Label: p.T("nothingCollected")}}
+	}
 	return section
 }
 
-func statusCard(src model.SourceStatus, now time.Time, p i18n.Printer) webui.Row {
-	row := webui.Row{Label: src.Name, Kind: webui.KindStatus}
-	if row.Label == "" {
-		row.Label = serviceName(sourceFamily(src.ID))
+// statusTile is one account: its tightest limit as the headline, a meter per
+// period, and anything that went wrong.
+func statusTile(src model.SourceStatus, palette config.Colors, now time.Time, p i18n.Printer) webui.Row {
+	family := sourceFamily(src.ID)
+	row := webui.Row{Label: src.Name, Kind: webui.KindTile,
+		AccentLight: serviceColor(palette.Light, family), AccentDark: serviceColor(palette.Dark, family)}
+	if row.Label == "" || row.Label == serviceName(family) {
+		row.Label = serviceName(family)
+	} else {
+		row.Value = serviceName(family)
 	}
 	if src.Pending {
-		row.Lines = []string{p.T("fetching")}
+		row.Disabled, row.Lines = true, []string{p.T("fetching")}
 		return row
 	}
 	if src.Err != "" {
 		row.Warn = true
 		row.Lines = append(row.Lines, src.Err)
 		if needsSignIn(src.Err) {
-			row.Lines = append(row.Lines, p.T("serviceNotFound."+sourceFamily(src.ID)))
+			row.Lines = append(row.Lines, p.T("serviceNotFound."+family))
 		}
 	}
+	lowest := -1.0
 	for _, w := range model.AllWindows {
-		if st, ok := src.Windows[w]; ok {
-			row.Lines = append(row.Lines, statusLine(w, st, now, p))
+		st, ok := src.Windows[w]
+		if !ok {
+			continue
 		}
+		meter := webui.Meter{Label: p.WindowTitle(w), Text: "?", Level: "unknown", Note: p.FormatReset(st.ResetsAt, now)}
+		if st.Known {
+			left := st.RemainingPercent()
+			meter.Percent, meter.Known = left, true
+			meter.Text = strconv.Itoa(int(left+0.5)) + "%"
+			switch {
+			case left < palette.CriticalBelow:
+				meter.Level, meter.LevelText = "critical", p.T("colorCritical")
+			case left < palette.WarnBelow:
+				meter.Level, meter.LevelText = "warn", p.T("colorWarn")
+			default:
+				meter.Level = "good"
+			}
+			if lowest < 0 || left < lowest {
+				lowest = left
+			}
+		} else {
+			meter.LevelText = p.T("colorUnknown")
+		}
+		row.Meters = append(row.Meters, meter)
+	}
+	if lowest >= 0 {
+		row.Big = strconv.Itoa(int(lowest+0.5)) + "%"
 	}
 	if src.RateLimitResets != nil {
 		expires := earliestResetExpiry(src.RateLimitResets.Credits, now)
@@ -80,7 +126,7 @@ func statusCard(src model.SourceStatus, now time.Time, p i18n.Printer) webui.Row
 	if src.Note != "" {
 		row.Lines = append(row.Lines, p.TranslateNote(src.Note))
 	}
-	if len(row.Lines) == 0 {
+	if len(row.Meters) == 0 && len(row.Lines) == 0 {
 		row.Lines = []string{p.T("chartNoData")}
 	}
 	if !src.UpdatedAt.IsZero() {
@@ -89,7 +135,22 @@ func statusCard(src model.SourceStatus, now time.Time, p i18n.Printer) webui.Row
 	return row
 }
 
-// statusLine is one period of a status card: "5h · 62% left · resets in 2h".
+// serviceColor is a service's colour in one theme.
+func serviceColor(t config.ThemeColors, family string) string {
+	switch family {
+	case model.SourceClaudeCode:
+		return t.Claude
+	case model.SourceCodex:
+		return t.Codex
+	case model.SourceCursor:
+		return t.Cursor
+	case model.SourceAntigravity:
+		return t.Antigravity
+	}
+	return t.Unknown
+}
+
+// statusLine is one period in words: "5h · 62% left · resets in 2h".
 func statusLine(w model.Window, st model.WindowStatus, now time.Time, p i18n.Printer) string {
 	left := "?"
 	if st.Known {
@@ -114,48 +175,41 @@ func needsSignIn(err string) bool {
 	return false
 }
 
-// chartControls choose the range and the periods the charts cover. They
-// redraw the charts, so each is a full reload.
-func chartControls(cfg *config.Config, p i18n.Printer, f fields) webui.Section {
+// chartTools choose the range and the periods the charts cover. They sit
+// beside the first chart's title and redraw the charts, so each is a full
+// reload.
+func chartTools(cfg *config.Config, p i18n.Printer) []webui.Row {
 	days, windows := cfg.OverviewSettings()
 	retention := cfg.HistorySettings().RetentionDays
-	var options []webui.Option
-	seen := false
+	var choices []int
 	for _, d := range rangeChoices {
-		if d > retention && d != days {
-			continue
+		if d <= retention || d == days {
+			choices = append(choices, d)
 		}
-		seen = seen || d == days
-		options = append(options, webui.Option{Value: strconv.Itoa(d), Label: p.Days(d)})
 	}
-	if !seen {
-		options = append(options, webui.Option{Value: strconv.Itoa(days), Label: p.Days(days)})
-		sort.Slice(options, func(i, j int) bool {
-			a, _ := strconv.Atoi(options[i].Value)
-			b, _ := strconv.Atoi(options[j].Value)
-			return a < b
+	if !slices.Contains(choices, days) {
+		choices = append(choices, days)
+		sort.Ints(choices)
+	}
+	ranges := webui.Row{Kind: webui.KindSegment, Label: p.T("chartRange"), Heavy: true}
+	for _, d := range choices {
+		ranges.Options = append(ranges.Options, webui.Option{
+			Value: settingChoice("overview.rangeDays", strconv.Itoa(d)), Label: p.Days(d), Checked: d == days,
 		})
 	}
-	rangeRow := f.selectRow("overview.rangeDays", p.T("chartRange"), strconv.Itoa(days), options)
-	rangeRow.Heavy = true
-	rangeRow.Detail = fmt.Sprintf(p.T("chartRangeDetail"), retention)
-	section := webui.Section{Title: p.T("chartSettings"), Rows: []webui.Row{rangeRow}}
 
 	shown := map[model.Window]bool{}
 	for _, w := range windows {
 		shown[w] = true
 	}
+	periods := webui.Row{Kind: webui.KindChips, Label: p.T("chartPeriods"), Heavy: true}
 	for _, w := range model.AllWindows {
-		row := webui.Row{
-			ID: idOverviewWindowPfx + string(w), Label: p.WindowTitle(w),
-			Kind: webui.KindToggle, Checked: shown[w], Heavy: true,
-		}
-		if shown[w] && len(windows) == 1 {
-			row.Disabled, row.Detail = true, p.T("problem.lastWindow")
-		}
-		section.Rows = append(section.Rows, row)
+		periods.Options = append(periods.Options, webui.Option{
+			Value: idOverviewWindowPfx + string(w), Label: p.WindowTitle(w),
+			Checked: shown[w], Disabled: shown[w] && len(windows) == 1,
+		})
 	}
-	return section
+	return []webui.Row{periods, ranges}
 }
 
 // chartSections builds the usage charts from recorded history.
@@ -166,11 +220,11 @@ func chartControls(cfg *config.Config, p i18n.Printer, f fields) webui.Section {
 func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) []webui.Section {
 	days, windows := cfg.OverviewSettings()
 	recording := cfg.HistorySettings()
-	heading := p.T("chartRemaining") + " — " + fmt.Sprintf(p.T("lastNDays"), days)
+	heading := p.T("chartRemaining")
 	pending := func(key string) []webui.Section {
 		return []webui.Section{{
-			Title: heading,
-			Rows:  []webui.Row{{Label: p.T(key), Kind: webui.KindText}},
+			Title: heading, Grid: true, Tools: chartTools(cfg, p),
+			Rows: []webui.Row{{Label: p.T(key), Kind: webui.KindText}},
 		}}
 	}
 	if a.recorder == nil || !recording.Enabled {
@@ -266,6 +320,7 @@ func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.T
 	if len(sections) == 0 {
 		return pending("chartsPending")
 	}
+	sections[0].Tools = chartTools(cfg, p)
 	return sections
 }
 

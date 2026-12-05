@@ -131,6 +131,11 @@ func (a *app) applyRow(id, value string) error {
 	}
 	if strings.HasPrefix(id, "setting:") {
 		key := strings.TrimPrefix(id, "setting:")
+		// A segmented choice carries its value in the id, since a button
+		// posts only its own name and value.
+		if k, v, ok := strings.Cut(key, "="); ok {
+			key, value = k, v
+		}
 		return a.change(func(c *config.Config) error {
 			return c.SetEditableSetting(key, value)
 		})
@@ -198,36 +203,76 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	if withCharts {
 		page.Sections = a.overviewSections(cfg, snap, p, f)
 	}
-	add := func(categoryID, categoryTitle string, s webui.Section) {
-		if len(s.Rows) > 0 {
+	page.Nav = a.navigation(cfg, snap, p)
+	add := func(panel string, sections []webui.Section) {
+		for _, s := range sections {
+			if len(s.Rows) == 0 && len(s.Tools) == 0 {
+				continue
+			}
 			s.Aside = true
-			s.CategoryID = categoryID
-			s.CategoryTitle = categoryTitle
+			s.CategoryID = panel
 			page.Sections = append(page.Sections, s)
 		}
 	}
-	generalID, generalTitle := "general", p.T("generalSettings")
-	accountsID, accountsTitle := "accounts", p.T("accountSettings")
-	dataID, dataTitle := "alerts-data", p.T("alertsAndData")
-	appearanceID, appearanceTitle := "appearance", p.T("appearanceSettings")
-
-	for _, s := range a.generalSections(cfg, snap, p, f) {
-		add(generalID, generalTitle, s)
+	for _, family := range cfg.Services() {
+		add(servicePanel(family), a.serviceSections(cfg, snap, p, f, family))
 	}
-
-	for _, s := range a.dataSections(cfg, p, f) {
-		add(dataID, dataTitle, s)
-	}
-
-	for _, s := range a.accountSections(cfg, snap, p, f) {
-		add(accountsID, accountsTitle, s)
-	}
-
-	for _, s := range a.appearanceSections(cfg, p, f) {
-		add(appearanceID, appearanceTitle, s)
-	}
-
+	add(panelIcon, a.iconSections(cfg, snap, p, f))
+	add(panelNotifications, a.notificationSections(cfg, p, f))
+	add(panelHistory, a.historySections(cfg, p, f))
+	add(panelAppearance, a.appearanceSections(cfg, p, f))
+	add(panelGeneral, a.generalSections(cfg, snap, p, f))
 	return page
+}
+
+// The settings panels, in sidebar order after the services.
+const (
+	panelIcon          = "icon"
+	panelNotifications = "notifications"
+	panelHistory       = "history"
+	panelAppearance    = "appearance"
+	panelGeneral       = "general"
+)
+
+func servicePanel(family string) string { return "service-" + family }
+
+// navigation is the sidebar: the overview, each service with a dot saying
+// how it is doing, then the settings that apply to all of them.
+func (a *app) navigation(cfg *config.Config, snap *model.Snapshot, p i18n.Printer) []webui.NavItem {
+	nav := []webui.NavItem{{ID: "overview", Title: p.T("overview"), Subtitle: p.T("overviewSubtitle")}}
+	for _, family := range cfg.Services() {
+		dot, label := serviceHealth(a, cfg, snap, family, p)
+		nav = append(nav, webui.NavItem{
+			ID: servicePanel(family), Title: serviceName(family), Group: p.T("navServices"),
+			Subtitle: p.T("serviceSubtitle." + family), Dot: dot, DotLabel: label,
+		})
+	}
+	for _, item := range []struct{ id, key string }{
+		{panelIcon, "navIcon"}, {panelNotifications, "navNotifications"}, {panelHistory, "navHistory"},
+		{panelAppearance, "navAppearance"}, {panelGeneral, "navGeneral"},
+	} {
+		nav = append(nav, webui.NavItem{
+			ID: item.id, Title: p.T(item.key), Group: p.T("navSettings"), Subtitle: p.T(item.key + "Subtitle"),
+		})
+	}
+	return nav
+}
+
+// serviceHealth is the sidebar dot for a service: off when it is not read,
+// warn when it is read but missing or failing, ok otherwise.
+func serviceHealth(a *app, cfg *config.Config, snap *model.Snapshot, family string, p i18n.Printer) (string, string) {
+	if !cfg.Collecting(family) {
+		return "off", p.T("healthOff")
+	}
+	if !a.isAvailable(family) {
+		return "warn", p.T("serviceNotFound")
+	}
+	for _, src := range snap.Sources {
+		if sourceFamily(src.ID) == family && src.Err != "" {
+			return "warn", p.T("healthError")
+		}
+	}
+	return "ok", p.T("healthOK")
 }
 
 // fields builds the editable rows of the page.
@@ -246,6 +291,23 @@ func (f fields) input(key, label, value, inputType, min, max, detail string) web
 	}
 	if inputType == "number" {
 		row.Step = "1"
+	}
+	return row
+}
+
+// number is a whole-number field with its unit after it and its range in
+// the description.
+func (f fields) number(key, label string, value, min, max int, unit, detail string) webui.Row {
+	row := f.input(key, label, strconv.Itoa(value), "number", strconv.Itoa(min), strconv.Itoa(max), "")
+	row.Unit = unit
+	row.Detail = fmt.Sprintf(f.p.T("rangeDetail"), min, max)
+	if detail != "" {
+		// A Japanese sentence ends in its own full stop and takes no space.
+		sep := " "
+		if strings.HasSuffix(detail, "。") {
+			sep = ""
+		}
+		row.Detail = detail + sep + row.Detail
 	}
 	return row
 }

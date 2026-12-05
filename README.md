@@ -108,7 +108,7 @@ If Claude Code or Codex has multiple configured accounts, each account gets its 
 Cursor has no profile list: its credential store holds one account per machine, so signing in again replaces the previous account rather than adding one.
 
 `short` is what the icon has room for; it replaces the `CL`/`CX` prefix, and the colour still says which service it is. The menu and the charts use `label`.
-Profile order is shared by the icon, tray menu, and charts, and can be changed from the Accounts settings tab. That tab also offers any `~/.claude-*` or used `~/.codex-*` directory it finds as a one-click addition, and checks a typed path before saving it.
+Profile order is shared by the icon, tray menu, and charts, and can be changed on each service's page in Settings. That page also offers any `~/.claude-*` or used `~/.codex-*` directory it finds as a one-click addition, and checks a typed path before saving it.
 
 The macOS menu bar grows a cell per account. A Windows tray icon is sixteen dots square, so it draws at most three bars and keeps the most constrained ones; set `icon.windowsLayout` to `single` if you would rather always see just one.
 
@@ -251,7 +251,7 @@ The Windows toast schema can only point at an icon file on disk, so usagebat wri
 
 ### Multiple profiles
 
-For Claude Code, `"auto"` uses `$CLAUDE_CONFIG_DIR`, or `~/.claude` when unset. For Codex it uses `$CODEX_HOME`, or `~/.codex`. Additional profiles can be configured in the Accounts settings tab or in JSON:
+For Claude Code, `"auto"` uses `$CLAUDE_CONFIG_DIR`, or `~/.claude` when unset. For Codex it uses `$CODEX_HOME`, or `~/.codex`. Additional profiles can be configured on the service's page in Settings or in JSON:
 
 ```json
 "codex": {
