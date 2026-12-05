@@ -1,18 +1,40 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-05
 
-- Refreshes now ask every service at once instead of one after another, so a refresh takes as long as the slowest service rather than all of them combined, and the figures that are ready are shown while a slow one is still answering.
-- Claude Code's `/usage` check now runs without starting your MCP servers, roughly halving its time, and reads the structured usage cache that the check rewrites alongside its text output.
-- The settings page now says what happened: a refused change is explained in your language and nothing is saved, actions confirm what they did, and clicks made while a save is in progress are queued instead of dropped.
-- Services can be reordered, and each can be switched off entirely; the order applies to the icon, the menu, and the charts. Accounts of one service can be shown in the icon individually.
-- Periods a service never reports are no longer offered, automatic selection says which period it picked, and Windows-only options are hidden on macOS, which gains a menu bar icon size.
-- The overview starts with a card per account — remaining, reset time, last reading, and what to do about an error such as a Cursor sign-in — and has its own range and period choices, independent of the icon.
-- Charts: headroom lines break across gaps in the record, token columns stand at their real time in the service's colour, heatmaps share one scale and mark hours with no record, and every chart carries a written summary.
-- The Accounts tab offers detected profile directories, checks a path before adding it, shows each account's state, and holds the Claude and Codex CLI paths and timeouts.
-- Alerts & data locks fields whose switch is off, can send a test notification, shows the history file and can delete it, and reports update checks as checking, failed, or last checked, with a check-now button.
+### Faster refreshes
+
+- Refreshes now ask every service at once instead of one after another. A refresh takes as long as the slowest service rather than all of them combined, and the figures that are ready are shown while a slow service is still answering.
+- Claude Code's `/usage` check now runs without starting your MCP servers, which roughly halves its time. It also reads the structured usage cache that the check writes alongside its text output.
+
+### A rebuilt settings page
+
+- A sidebar replaces the tabs. It lists the overview, a page for each service in your order with a dot showing its state, then Icon, Notifications, History, Appearance and General.
+- The overview starts with a tile for each account. A tile shows the account's tightest limit, a meter for each period with its reset time, and what to do about an error such as a Cursor sign-in. Warning and critical levels are written out as well as coloured. The chart range and periods are chosen beside the charts, independently of the icon.
+- Clicking a chart opens it enlarged and redrawn larger, with the same readout under the pointer and the arrow keys.
+- Each service's page holds everything about that service:
+  - whether it is read
+  - what the icon shows of it, down to individual accounts and periods
+  - its accounts, which can be reordered, removed, or added from directories found on this machine; a typed path is checked before it is saved
+  - its CLI path and timeout
+- Services can be reordered and each can be switched off entirely. The order applies to the icon, the menu and the overview.
+- Choices are segmented controls and periods are chips. Number fields show their unit and range, and fields whose switch is off are locked.
+- The settings page says what happened. A refused change is explained in your language and nothing is saved, actions confirm what they did, and clicks made while a save is in progress are queued instead of dropped.
+- Periods a service never reports are no longer offered, and automatic selection says which period it picked. Windows-only options are hidden on macOS, which gains a menu bar icon size.
+- Notifications can be tested from the page. History shows its file and can delete it. Update checks report checking, failed or last checked, with a check-now button.
 - Appearance previews the icon in both themes, edits colours as hex, restores a theme's defaults, and warns when the figures would be hard to read on a fill.
+
+### Charts
+
+- Headroom lines break across gaps in the record.
+- Token columns stand at their real time and use the service's colour.
+- Heatmaps share one scale and mark hours with no record.
+- Every chart carries a written summary.
 - The warning colour can no longer be set below the critical one, and charts change colour exactly where the battery does.
+
+### Note
+
+- The config file moves to schema version 11 and is migrated automatically. If you go back to 0.6.x afterwards, the next save drops the new settings, such as the service order.
 
 ## 0.6.3 — 2026-11-27
 
