@@ -435,3 +435,87 @@ func TestColorThresholdsKeepTheirOrder(t *testing.T) {
 		t.Fatalf("thresholds = %v / %v", c.Colors.WarnBelow, c.Colors.CriticalBelow)
 	}
 }
+
+// The order the user picks is the order everywhere, and a config that names
+// a service twice or not at all is repaired rather than trusted.
+func TestServiceOrderMovesAndRepairs(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	if err := c.MoveService(model.SourceAntigravity, -1); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{model.SourceClaudeCode, model.SourceCodex, model.SourceAntigravity, model.SourceCursor}
+	if got := c.Services(); !sameStrings(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if got := c.EnabledDisplaySources(); !sameStrings(got, want) {
+		t.Fatalf("icon order = %v, want it to follow the service order", got)
+	}
+	if err := c.MoveService(model.SourceClaudeCode, -1); err == nil {
+		t.Fatal("moving the first service earlier should be refused")
+	}
+	if got := normaliseOrder([]string{"codex", "codex", "nope"}); !sameStrings(got,
+		[]string{model.SourceCodex, model.SourceClaudeCode, model.SourceCursor, model.SourceAntigravity}) {
+		t.Fatalf("repaired order = %v", got)
+	}
+}
+
+func TestCollectingKeepsOneService(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for _, id := range []string{model.SourceClaudeCode, model.SourceCodex, model.SourceCursor} {
+		if err := c.ToggleCollecting(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, ok := AsProblem(c.ToggleCollecting(model.SourceAntigravity)); !ok || p.Code != ProblemLastCollector {
+		t.Fatalf("turning off the last service: got %v", p)
+	}
+	if !c.Collecting(model.SourceAntigravity) || c.Collecting(model.SourceCodex) {
+		t.Fatal("collection flags are wrong")
+	}
+}
+
+// Switching off the services the icon draws hands it to one still being read,
+// rather than leaving it blank.
+func TestCollectingNeverBlanksTheIcon(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	c.DisplaySources = []string{model.SourceCodex}
+	if err := c.ToggleCollecting(model.SourceCodex); err != nil {
+		t.Fatal(err)
+	}
+	first := c.Services()[0]
+	got := c.EnabledDisplaySources()
+	if len(got) != 2 || got[0] != first || got[1] != model.SourceCodex {
+		t.Fatalf("display sources = %v, want %s then codex", got, first)
+	}
+	// Codex is not read, so it does not count as the icon's other service.
+	if p, ok := AsProblem(c.ToggleDisplaySource(first)); !ok || p.Code != ProblemLastSource {
+		t.Fatalf("hiding the only service read: got %v", p)
+	}
+}
+
+// Accounts can be drawn one by one; picking all of them again goes back to
+// selecting the service, so an account added later is drawn as well.
+func TestDisplayAccountsCollapseToTheService(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	accounts := []string{"codex:a", "codex:b"}
+	if err := c.ToggleDisplayAccount("codex:b", accounts); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.DisplayedAccounts(model.SourceCodex, accounts); !got["codex:a"] || got["codex:b"] {
+		t.Fatalf("after hiding b: %v", got)
+	}
+	if err := c.ToggleDisplayAccount("codex:b", accounts); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, id := range c.EnabledDisplaySources() {
+		found = found || id == model.SourceCodex
+	}
+	if !found {
+		t.Fatalf("every account on should select the service again, got %v", c.EnabledDisplaySources())
+	}
+}

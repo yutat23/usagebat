@@ -87,9 +87,11 @@ func TestCollectSourcesShowsFinishedProvidersWhileOthersWait(t *testing.T) {
 	mu.Lock()
 	first := partials[0]
 	mu.Unlock()
-	// fresh has no previous status, so it is left out rather than drawn empty.
-	if len(first) != 2 || first[0].ID != "fast" || first[1].Note != "last time" {
-		t.Fatalf("partial = %+v, want fast's new status and slow's previous one", first)
+	// fresh has no previous status; it keeps its place as a stand-in that
+	// says it is still being read, so the menu does not reshuffle later.
+	if len(first) != 3 || first[0].ID != "fast" || first[1].Note != "last time" ||
+		first[2].ID != "fresh" || !first[2].Pending {
+		t.Fatalf("partial = %+v, want fast's new status, slow's previous one and a pending fresh", first)
 	}
 
 	close(slow.gate)

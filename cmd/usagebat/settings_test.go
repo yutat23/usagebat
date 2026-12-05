@@ -10,6 +10,7 @@ import (
 	"github.com/yutat23/usagebat/internal/history"
 	"github.com/yutat23/usagebat/internal/model"
 	"github.com/yutat23/usagebat/internal/provider"
+	"github.com/yutat23/usagebat/internal/tray"
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
@@ -293,7 +294,8 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 		idHistory: true, idUpdateCheck: true, idLimitAlerts: true,
 		idRefresh: true,
 	}
-	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, "setting:", "profile:", "claude-profile:"}
+	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
+		idServiceMovePfx, idOverviewWindowPfx, "setting:", "profile:", "claude-profile:"}
 
 	for _, section := range recordedApp(t).settingsPage().Sections {
 		for _, row := range section.Rows {
@@ -374,6 +376,69 @@ func TestOnlyChangesToSourcesRebuildProviders(t *testing.T) {
 	for _, p := range a.providers {
 		if p == provider.Provider(marker) {
 			t.Fatal("an account change kept the old providers")
+		}
+	}
+}
+
+// The General tab lists services in the order the user chose, and a service
+// moved to the top loses the row that would move it further up.
+func TestGeneralTabFollowsServiceOrder(t *testing.T) {
+	a := recordedApp(t)
+	a.cfg.ServiceOrder = []string{model.SourceCursor, model.SourceClaudeCode, model.SourceCodex, model.SourceAntigravity}
+	var titles []string
+	ids := map[string]bool{}
+	for _, section := range a.settingsPage().Sections {
+		if section.CategoryID != "general" {
+			continue
+		}
+		titles = append(titles, section.Title)
+		for _, row := range section.Rows {
+			ids[row.ID] = true
+		}
+	}
+	if len(titles) < 4 || titles[0] != "Cursor" || titles[1] != "Claude Code" {
+		t.Fatalf("general sections = %v, want Cursor first", titles)
+	}
+	if ids[idServiceMovePfx+model.SourceCursor+":up"] || !ids[idServiceMovePfx+model.SourceCursor+":down"] {
+		t.Error("the first service should only move down")
+	}
+	if ids["setting:icon.windowsLayout"] {
+		t.Error("the Windows layout is offered without a square tray icon")
+	}
+	a.backend = &stubBackend{layout: tray.LayoutSquare}
+	found := false
+	for _, row := range allRows(a.settingsPage()) {
+		found = found || row.ID == "setting:icon.windowsLayout"
+	}
+	if !found {
+		t.Error("the Windows layout is missing for a square tray icon")
+	}
+}
+
+// Picking periods by hand is only possible once automatic is off, and the
+// last period picked says why it cannot be cleared.
+func TestPeriodRowsExplainWhatTheyCannotDo(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	a := recordedApp(t)
+	rows := map[string]webui.Row{}
+	for _, row := range allRows(a.settingsPage()) {
+		rows[row.ID] = row
+	}
+	five := rows[idLimitPfx+model.SourceClaudeCode+":5h"]
+	if !five.Disabled {
+		t.Error("periods should be disabled while automatic is on")
+	}
+	if rows[idLimitPfx+model.SourceClaudeCode+":auto"].Detail == "" {
+		t.Error("automatic should say which period it picked")
+	}
+	if err := a.cfg.SetAutoShortest(model.SourceClaudeCode, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range allRows(a.settingsPage()) {
+		if row.ID == idLimitPfx+model.SourceClaudeCode+":5h" && (!row.Disabled || row.Detail == "") {
+			t.Errorf("the only period picked should be locked with a reason: %+v", row)
 		}
 	}
 }

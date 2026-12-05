@@ -81,6 +81,9 @@ type app struct {
 
 	refresh chan struct{}
 	snap    atomic.Pointer[model.Snapshot]
+	// available records which services were found on this machine, for the
+	// settings page to explain a service that is on but absent.
+	available atomic.Pointer[map[string]bool]
 	// collections counts finished collections. snap also changes when a slow
 	// collection shows its partial results, so a caller waiting for a refresh
 	// to complete watches this instead.
@@ -233,30 +236,54 @@ func (a *app) notifyOnce() error {
 	return nil
 }
 
-// rebuild recreates everything derived from the config.
+// rebuild recreates everything derived from the config. Providers are built
+// in the user's service order, which is what puts the menu in that order.
 func (a *app) rebuild() {
 	a.providers = nil
-	if a.cfg.Sources.ClaudeCode.Enabled && claudecode.Available(&a.cfg.Sources.ClaudeCode) {
-		for _, p := range claudecode.Providers(&a.cfg.Sources.ClaudeCode) {
-			a.providers = append(a.providers, p)
+	available := map[string]bool{}
+	for _, family := range a.cfg.Services() {
+		collect := a.cfg.Collecting(family)
+		switch family {
+		case model.SourceClaudeCode:
+			available[family] = claudecode.Available(&a.cfg.Sources.ClaudeCode)
+			if collect && available[family] {
+				for _, p := range claudecode.Providers(&a.cfg.Sources.ClaudeCode) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceCodex:
+			available[family] = codex.Available(&a.cfg.Sources.Codex)
+			if collect && available[family] {
+				// One provider per Codex home: separate homes are separate accounts.
+				for _, p := range codex.Providers(&a.cfg.Sources.Codex) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceCursor:
+			available[family] = cursor.Available(&a.cfg.Sources.Cursor)
+			if collect && available[family] {
+				for _, p := range cursor.Providers(&a.cfg.Sources.Cursor) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceAntigravity:
+			p := antigravity.Detect()
+			available[family] = p != nil
+			if collect && p != nil {
+				a.providers = append(a.providers, p)
+			}
 		}
 	}
-	if a.cfg.Sources.Codex.Enabled && codex.Available(&a.cfg.Sources.Codex) {
-		// One provider per Codex home: separate homes are separate accounts.
-		for _, p := range codex.Providers(&a.cfg.Sources.Codex) {
-			a.providers = append(a.providers, p)
-		}
+	a.available.Store(&available)
+}
+
+// isAvailable reports whether a service's CLI or sign-in was found the last
+// time the providers were built, whether or not it is being read.
+func (a *app) isAvailable(family string) bool {
+	if m := a.available.Load(); m != nil {
+		return (*m)[family]
 	}
-	if a.cfg.Sources.Cursor.Enabled && cursor.Available(&a.cfg.Sources.Cursor) {
-		for _, p := range cursor.Providers(&a.cfg.Sources.Cursor) {
-			a.providers = append(a.providers, p)
-		}
-	}
-	if a.cfg.Sources.Antigravity.Enabled {
-		if p := antigravity.Detect(); p != nil {
-			a.providers = append(a.providers, p)
-		}
-	}
+	return false
 }
 
 // currentConfig returns the live config pointer. Its own methods are
@@ -389,22 +416,6 @@ func serviceName(id string) string {
 		}
 	}
 	return id
-}
-
-// limitsTitle heads the section that chooses which of a service's periods the
-// icon draws.
-func limitsTitle(id string, p i18n.Printer) string {
-	switch id {
-	case model.SourceClaudeCode:
-		return p.T("claudeLimits")
-	case model.SourceCodex:
-		return p.T("codexLimits")
-	case model.SourceCursor:
-		return p.T("cursorLimits")
-	case model.SourceAntigravity:
-		return p.T("antigravityLimits")
-	}
-	return serviceName(id)
 }
 
 // watchedGauges are the limits the icon is drawing, which is how the user has
@@ -724,7 +735,27 @@ const (
 	idHistory       = "history"
 	idUpdateCheck   = "update-check"
 	idLimitAlerts   = "limit-alerts"
+	// idCollectPfx turns reading a service on or off.
+	idCollectPfx = "collect:"
+	// idServiceMovePfx moves a service: "service:move:codex:up".
+	idServiceMovePfx = "service:move:"
+	// idOverviewWindowPfx charts or stops charting one period.
+	idOverviewWindowPfx = "overview-window:"
 )
+
+// accountIDs lists the accounts a service reported, in provider order.
+func accountIDs(snap *model.Snapshot, family string) []string {
+	var out []string
+	if snap == nil {
+		return nil
+	}
+	for _, src := range snap.Sources {
+		if sourceFamily(src.ID) == family {
+			out = append(out, src.ID)
+		}
+	}
+	return out
+}
 
 // homepageURL is where the about section sends anyone looking for the source,
 // the README, or somewhere to report a problem.
@@ -740,6 +771,9 @@ func buildMenu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.P
 		}
 		items = append(items, tray.Item{Title: name, Disabled: true})
 
+		if src.Pending {
+			items = append(items, tray.Item{Title: p.T("fetching"), Disabled: true, Indent: 1})
+		}
 		if src.Err != "" {
 			items = append(items, tray.Item{Title: "⚠ " + src.Err, Disabled: true, Indent: 1})
 		}
@@ -970,7 +1004,27 @@ func (a *app) perform(id string) error {
 		return a.change(func(c *config.Config) error { return c.ToggleWindow(source, w) })
 	case strings.HasPrefix(id, idSourcePfx):
 		source := strings.TrimPrefix(id, idSourcePfx)
+		if family := sourceFamily(source); family != source {
+			accounts := accountIDs(a.snap.Load(), family)
+			return a.change(func(c *config.Config) error { return c.ToggleDisplayAccount(source, accounts) })
+		}
 		return a.change(func(c *config.Config) error { return c.ToggleDisplaySource(source) })
+	case strings.HasPrefix(id, idCollectPfx):
+		family := strings.TrimPrefix(id, idCollectPfx)
+		return a.change(func(c *config.Config) error { return c.ToggleCollecting(family) })
+	case strings.HasPrefix(id, idServiceMovePfx):
+		family, direction, _ := strings.Cut(strings.TrimPrefix(id, idServiceMovePfx), ":")
+		offset := map[string]int{"up": -1, "down": 1}[direction]
+		if offset == 0 {
+			return fmt.Errorf("malformed move %q", id)
+		}
+		return a.change(func(c *config.Config) error { return c.MoveService(family, offset) })
+	case strings.HasPrefix(id, idOverviewWindowPfx):
+		w, ok := model.ParseWindow(strings.TrimPrefix(id, idOverviewWindowPfx))
+		if !ok {
+			return fmt.Errorf("unknown period in %q", id)
+		}
+		return a.change(func(c *config.Config) error { return c.ToggleOverviewWindow(w) })
 	}
 	return fmt.Errorf("unknown row %q", id)
 }

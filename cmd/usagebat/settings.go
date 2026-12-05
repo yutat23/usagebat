@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yutat23/usagebat/internal/autostart"
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/i18n"
 	"github.com/yutat23/usagebat/internal/model"
@@ -176,21 +175,8 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	}
 	p := i18n.New(cfg.LanguageSetting())
 	editable := cfg.EditableSettings()
-	save := p.T("save")
-	defaults := config.Default()
-	input := func(key, label, value, inputType, min, max, detail string) webui.Row {
-		return webui.Row{
-			ID: "setting:" + key, Label: label, Value: value, Kind: webui.KindInput,
-			InputType: inputType, Min: min, Max: max, Step: "1", Detail: detail,
-			Placeholder: inputPlaceholder(key, defaults, p), SubmitLabel: save,
-		}
-	}
-	selectRow := func(key, label, value string, options []webui.Option) webui.Row {
-		return webui.Row{
-			ID: "setting:" + key, Label: label, Value: value, Kind: webui.KindSelect,
-			Options: options, SubmitLabel: save,
-		}
-	}
+	f := fields{p: p, defaults: config.Default()}
+	input := f.input
 
 	page := webui.Page{
 		Title:             p.T("settingsTitle"),
@@ -222,73 +208,9 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	dataID, dataTitle := "alerts-data", p.T("alertsAndData")
 	appearanceID, appearanceTitle := "appearance", p.T("appearanceSettings")
 
-	mode := cfg.Mode()
-	icon := webui.Section{Title: p.T("iconStyle")}
-	for _, m := range []config.DisplayMode{config.ModeBoth, config.ModeBattery, config.ModePercent} {
-		icon.Rows = append(icon.Rows, webui.Row{
-			ID: idModePfx + string(m), Label: modeTitle(m, p),
-			Kind: webui.KindRadio, Group: "mode", Checked: mode == m,
-		})
+	for _, s := range a.generalSections(cfg, snap, p, f) {
+		add(generalID, generalTitle, s)
 	}
-	icon.Rows = append(icon.Rows,
-		selectRow("icon.windowsLayout", p.T("windowsLayout"), editable.Icon.WindowsLayout,
-			[]webui.Option{{Value: "stack", Label: p.T("layoutStack")},
-				{Value: "single", Label: p.T("layoutSingle")}}),
-		input("refreshSeconds", p.T("refreshInterval"), strconv.Itoa(editable.RefreshSeconds),
-			"number", "5", "3600", p.T("secondsDetail")),
-	)
-	add(generalID, generalTitle, icon)
-
-	selected := map[string]bool{}
-	for _, id := range cfg.EnabledDisplaySources() {
-		selected[id] = true
-	}
-	shown := webui.Section{Title: p.T("servicesShown")}
-	for _, source := range services {
-		if !snapshotHasFamily(snap, source.ID) {
-			continue
-		}
-		shown.Rows = append(shown.Rows, webui.Row{
-			ID: idSourcePfx + source.ID, Label: source.Name,
-			Kind: webui.KindToggle, Checked: selected[source.ID],
-		})
-	}
-	add(generalID, generalTitle, shown)
-
-	for _, source := range services {
-		if !snapshotHasFamily(snap, source.ID) {
-			continue
-		}
-		limits := webui.Section{Title: limitsTitle(source.ID, p)}
-		auto, windows := cfg.LimitSelection(source.ID)
-		limits.Rows = append(limits.Rows, webui.Row{
-			ID: idLimitPfx + source.ID + ":auto", Label: p.T("shortest"),
-			Kind: webui.KindToggle, Checked: auto,
-		})
-		enabled := map[model.Window]bool{}
-		for _, w := range windows {
-			enabled[w] = true
-		}
-		for _, w := range model.AllWindows {
-			limits.Rows = append(limits.Rows, webui.Row{
-				ID: idLimitPfx + source.ID + ":" + string(w), Label: p.WindowTitle(w),
-				Kind: webui.KindToggle, Checked: !auto && enabled[w], Indent: 1,
-			})
-		}
-		add(generalID, generalTitle, limits)
-	}
-
-	language := webui.Section{Title: p.T("language")}
-	current := cfg.LanguageSetting()
-	for _, choice := range []struct{ id, title string }{
-		{i18n.Auto, p.T("systemDefault")}, {i18n.EN, p.T("english")}, {i18n.JA, p.T("japanese")},
-	} {
-		language.Rows = append(language.Rows, webui.Row{
-			ID: idLanguagePfx + choice.id, Label: choice.title,
-			Kind: webui.KindRadio, Group: "language", Checked: current == choice.id,
-		})
-	}
-	add(generalID, generalTitle, language)
 
 	notifications := webui.Section{Title: p.T("notificationSettings")}
 	notifications.Rows = append(notifications.Rows,
@@ -407,26 +329,34 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	)
 	add(appearanceID, appearanceTitle, thresholds)
 
-	var other webui.Section
-	if autostart.Supported() {
-		enabled, err := autostart.Enabled()
-		row := webui.Row{
-			ID: idAutostart, Label: p.T("launchAtStartup"),
-			Kind: webui.KindToggle, Checked: enabled,
-		}
-		if err != nil {
-			row.Detail = err.Error()
-		}
-		other.Rows = append(other.Rows, row)
-	}
-	other.Rows = append(other.Rows,
-		webui.Row{ID: idRefresh, Label: p.T("refreshNow"), Kind: webui.KindAction,
-			Done: p.T("refreshed"), Heavy: true},
-		webui.Row{ID: idConfig, Label: p.T("openConfig"), Kind: webui.KindAction, Done: p.T("opened")},
-	)
-	add(generalID, generalTitle, other)
-
 	return page
+}
+
+// fields builds the editable rows of the page.
+type fields struct {
+	p        i18n.Printer
+	defaults *config.Config
+}
+
+// input is a text or number field saved with its own button. Only number
+// fields get a step: on a text field it would mean nothing.
+func (f fields) input(key, label, value, inputType, min, max, detail string) webui.Row {
+	row := webui.Row{
+		ID: "setting:" + key, Label: label, Value: value, Kind: webui.KindInput,
+		InputType: inputType, Min: min, Max: max, Detail: detail,
+		Placeholder: inputPlaceholder(key, f.defaults, f.p), SubmitLabel: f.p.T("save"),
+	}
+	if inputType == "number" {
+		row.Step = "1"
+	}
+	return row
+}
+
+func (f fields) selectRow(key, label, value string, options []webui.Option) webui.Row {
+	return webui.Row{
+		ID: "setting:" + key, Label: label, Value: value, Kind: webui.KindSelect,
+		Options: options, SubmitLabel: f.p.T("save"),
+	}
 }
 
 // inputPlaceholder is the format hint shown once the field is empty. It uses

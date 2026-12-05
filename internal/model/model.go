@@ -143,6 +143,9 @@ type SourceStatus struct {
 	// data. AvailableCount remains authoritative when Credits is incomplete.
 	RateLimitResets *RateLimitResetCredits
 	UpdatedAt       time.Time
+	// Pending marks a stand-in for a source still being read for the first
+	// time. It has no figures yet; it holds the source's place in the menu.
+	Pending bool
 }
 
 // Snapshot is one full refresh across all enabled sources.

@@ -26,8 +26,8 @@ const partialInterval = 300 * time.Millisecond
 //
 // While any provider is outstanding, partial is called at most once per
 // partialInterval with the statuses so far. A provider that has not answered
-// yet is represented by previous, its status from the last collection, or is
-// left out when it has none. partial may be nil.
+// yet is represented by previous, its status from the last collection, or by
+// a Pending stand-in when it has none. partial may be nil.
 func collectSources(providers []provider.Provider, now time.Time,
 	previous map[string]model.SourceStatus, partial func([]model.SourceStatus)) []model.SourceStatus {
 	type result struct {
@@ -67,6 +67,10 @@ func collectSources(providers []provider.Provider, now time.Time,
 					shown = append(shown, statuses[i])
 				} else if prev, ok := previous[p.ID()]; ok {
 					shown = append(shown, prev)
+				} else {
+					shown = append(shown, model.SourceStatus{
+						ID: p.ID(), Name: serviceName(sourceFamily(p.ID())), Pending: true,
+					})
 				}
 			}
 			partial(shown)
