@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `usagebat status` prints how much is left on every account, as text or with `--json`, so that scripts and coding agents can check their headroom without running each CLI themselves. It asks the running app over a local socket. When the app is not running, it falls back to the report the app last saved, then to reading the services itself. `--refresh` reads every service again first.
+
 ## 0.7.0 — 2026-12-05
 
 ### Faster refreshes
