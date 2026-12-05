@@ -15,12 +15,8 @@ import (
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
-// Account row identifiers. The Codex ones predate Claude profiles and keep
-// their unprefixed names so the tray and older pages still match.
-const (
-	idCursorKeyClear = "cursor-apikey:clear"
-	addPathSuffix    = ":add-path:"
-)
+// addPathSuffix adds a detected directory: "profile:add-path:~/.codex-work".
+const addPathSuffix = ":add-path:"
 
 // profileKind is what differs between Claude and Codex accounts.
 type profileKind struct {
@@ -244,9 +240,6 @@ func (a *app) applyAccountRow(id, value string) (handled bool, err error) {
 			return false, nil
 		}
 	}
-	if id == idCursorKeyClear {
-		return true, a.change(func(c *config.Config) error { return c.ClearCursorAPIKey() })
-	}
 	return false, nil
 }
 
@@ -275,20 +268,13 @@ func (a *app) connectionSection(family string, editable config.Editable, p i18n.
 		section.Rows = append(section.Rows,
 			cliPath("codex.cliPath", editable.CodexCLIPath), timeout("codex.timeoutSeconds", editable.CodexTimeout))
 	case model.SourceCursor:
-		// The key is write-only: the page says whether one is stored and never
-		// sends it back.
-		key := f.input("cursor.apiKey", p.T("cursorAPIKey"), "", "password", "", "", p.T("cursorAPIKeyDetail"))
-		key.Placeholder = p.T("apiKeyUnset")
+		// Only whether a key is configured: a token belongs in the config
+		// file, not in a field on a local web server.
+		key := webui.Row{Kind: webui.KindStatus, Label: p.T("cursorAPIKeyUnset"), Detail: p.T("cursorAPIKeyDetail")}
 		if editable.CursorAPIKeySet {
-			key.Placeholder = p.T("apiKeySet")
+			key.Label = p.T("cursorAPIKeySet")
 		}
 		section.Rows = append(section.Rows, key)
-		if editable.CursorAPIKeySet {
-			section.Rows = append(section.Rows, webui.Row{
-				ID: idCursorKeyClear, Label: p.T("clearAPIKey"), Kind: webui.KindAction,
-				Confirm: p.T("confirmClearKey"), Done: p.T("removed"), Heavy: true,
-			})
-		}
 		section.Rows = append(section.Rows, timeout("cursor.timeoutSeconds", editable.CursorTimeout))
 	}
 	return section

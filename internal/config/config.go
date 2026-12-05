@@ -1298,6 +1298,12 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		if err == nil {
 			c.RefreshSeconds = parsed
 		}
+	case "icon.dotSize":
+		var parsed float64
+		parsed, err = boundedFloat(value, 0.8, 2)
+		if err == nil {
+			c.Icon.DotSize = parsed
+		}
 	case "icon.windowsLayout":
 		if value != "stack" && value != "single" {
 			err = problem(ProblemLayout)
@@ -1377,14 +1383,6 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		parsed, err = boundedInt(value, 5, 300)
 		if err == nil {
 			c.Sources.Cursor.TimeoutSeconds = parsed
-		}
-	case "cursor.apiKey":
-		// An empty submission is a slip, not a request to forget the key;
-		// that has its own button.
-		if value == "" {
-			err = problem(ProblemRequired)
-		} else {
-			c.Sources.Cursor.APIKey = value
 		}
 	case "updateCheck.intervalHours":
 		var parsed int
@@ -1489,15 +1487,6 @@ func (c *Config) ResetThemeColors(theme string) error {
 		c.mu.Unlock()
 		return fmt.Errorf("unknown color theme %q", theme)
 	}
-	c.mu.Unlock()
-	return c.Save()
-}
-
-// ClearCursorAPIKey forgets the stored Cursor key, so the credential from
-// `agent login` is used again.
-func (c *Config) ClearCursorAPIKey() error {
-	c.mu.Lock()
-	c.Sources.Cursor.APIKey = ""
 	c.mu.Unlock()
 	return c.Save()
 }

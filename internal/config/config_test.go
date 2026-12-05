@@ -370,25 +370,20 @@ func TestAddingAProfileNeedsANewPath(t *testing.T) {
 	}
 }
 
-// The Cursor key is write-only: the page learns only whether one is stored,
-// and an empty submission does not clear it.
-func TestCursorKeyIsWriteOnly(t *testing.T) {
+// The page may say whether a Cursor key is configured, never set one: a token
+// belongs in the config file, not in a field on a local web server.
+func TestCursorKeyIsNotEditable(t *testing.T) {
 	c := Default()
 	c.path = filepath.Join(t.TempDir(), "config.json")
 	if c.EditableSettings().CursorAPIKeySet {
 		t.Fatal("a fresh config claims a key")
 	}
-	if err := c.SetEditableSetting("cursor.apiKey", "key_123"); err != nil {
-		t.Fatal(err)
+	if err := c.SetEditableSetting("cursor.apiKey", "key_123"); err == nil {
+		t.Fatal("the key was accepted as an editable setting")
 	}
-	if p, ok := AsProblem(c.SetEditableSetting("cursor.apiKey", "")); !ok || p.Code != ProblemRequired {
-		t.Fatalf("empty key: got %v", p)
-	}
+	c.Sources.Cursor.APIKey = "key_123"
 	if !c.EditableSettings().CursorAPIKeySet {
-		t.Fatal("the key was lost")
-	}
-	if err := c.ClearCursorAPIKey(); err != nil || c.EditableSettings().CursorAPIKeySet {
-		t.Fatalf("clearing the key: %v", err)
+		t.Fatal("a configured key is not reported")
 	}
 }
 

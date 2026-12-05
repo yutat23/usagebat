@@ -56,6 +56,18 @@ func (a *app) generalSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 		layout.Detail = p.T("windowsLayoutDetail")
 		icon.Rows = append(icon.Rows, layout)
 	}
+	// The menu bar icon is drawn at whatever size is asked for; the square
+	// tray icon is sized by Windows.
+	if a.backend != nil && a.backend.Layout() == tray.LayoutStrip {
+		var options []webui.Option
+		for _, size := range []struct{ value, label string }{
+			{"1", "iconSizeSmall"}, {"1.2", "iconSizeStandard"}, {"1.4", "iconSizeLarge"}, {"1.6", "iconSizeLarger"},
+		} {
+			options = append(options, webui.Option{Value: size.value, Label: p.T(size.label)})
+		}
+		icon.Rows = append(icon.Rows, f.selectRow("icon.dotSize", p.T("iconSize"),
+			strconv.FormatFloat(editable.Icon.DotSize, 'f', -1, 64), options))
+	}
 	out = append(out, icon)
 
 	out = append(out, webui.Section{Title: p.T("refreshSettings"), Rows: []webui.Row{

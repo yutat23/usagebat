@@ -254,6 +254,7 @@ func (a *app) chartSections(cfg *config.Config, snap *model.Snapshot, now time.T
 		}
 	}
 	activity.Note = p.T("chartActivityHelp")
+	tokens.Note = p.T("chartTokensHelp")
 
 	sections := []webui.Section{}
 	for _, section := range []webui.Section{remaining, tokens, activity} {

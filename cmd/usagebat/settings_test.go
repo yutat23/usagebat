@@ -304,7 +304,7 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 		idRefresh: true, idTestNotification: true, idClearHistory: true, idCheckUpdateNow: true,
 	}
 	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
-		idServiceMovePfx, idOverviewWindowPfx, idCursorKeyClear, idResetColorsPfx, "setting:", "profile:", "claude-profile:"}
+		idServiceMovePfx, idOverviewWindowPfx, idResetColorsPfx, "setting:", "profile:", "claude-profile:"}
 
 	for _, section := range recordedApp(t).settingsPage().Sections {
 		for _, row := range section.Rows {
@@ -421,6 +421,14 @@ func TestGeneralTabFollowsServiceOrder(t *testing.T) {
 	}
 	if !found {
 		t.Error("the Windows layout is missing for a square tray icon")
+	}
+	a.backend = &stubBackend{layout: tray.LayoutStrip}
+	found = false
+	for _, row := range allRows(a.settingsPage()) {
+		found = found || row.ID == "setting:icon.dotSize"
+	}
+	if !found {
+		t.Error("the menu bar icon size is missing for a strip icon")
 	}
 }
 
@@ -563,25 +571,24 @@ func TestAccountsAreFoundAndChecked(t *testing.T) {
 	}
 }
 
-// The Cursor key goes into the config but never back out to the page.
+// A configured Cursor key is reported, never shown or editable.
 func TestCursorKeyIsNeverRendered(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
 	a := recordedApp(t)
-	if err := a.applySetting("setting:cursor.apiKey", "secret-key-123"); err != nil {
-		t.Fatal(err)
-	}
-	cleared := false
+	a.cfg.Sources.Cursor.APIKey = "secret-key-123"
+	reported := false
 	for _, row := range allRows(a.settingsPage()) {
-		if strings.Contains(row.Value, "secret") || strings.Contains(row.Placeholder, "secret") ||
-			strings.Contains(row.Detail, "secret") {
-			t.Fatalf("row %q leaks the key", row.ID)
+		for _, text := range []string{row.ID, row.Value, row.Placeholder, row.Detail, row.Label} {
+			if strings.Contains(text, "secret") {
+				t.Fatalf("row %q leaks the key", row.ID)
+			}
 		}
-		cleared = cleared || row.ID == idCursorKeyClear
+		if strings.Contains(row.ID, "apiKey") {
+			t.Fatalf("row %q edits the key", row.ID)
+		}
+		reported = reported || row.Label == i18n.New("auto").T("cursorAPIKeySet")
 	}
-	if !cleared {
-		t.Fatal("no way to forget the stored key")
+	if !reported {
+		t.Fatal("a configured key is not reported")
 	}
 }
 
