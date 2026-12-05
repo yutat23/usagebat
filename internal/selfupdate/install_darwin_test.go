@@ -9,9 +9,10 @@ import (
 	"testing"
 )
 
-// bundle writes a minimal app bundle whose executable is a copy of a system
-// tool: /usr/bin/true for "new", /usr/bin/false for "old". A real Mach-O
-// binary keeps its signature inside itself, as the release's does.
+// bundle writes a minimal app bundle: a copy of a system tool as its
+// executable, since a Mach-O binary keeps its signature inside itself as the
+// release's does, and a resource naming which bundle it is. The executable
+// is never run: macOS may refuse to start a re-signed system binary.
 func bundle(t *testing.T, dir, marker string, sign bool) string {
 	t.Helper()
 	app := filepath.Join(dir, "usagebat.app")
@@ -29,8 +30,14 @@ func bundle(t *testing.T, dir, marker string, sign bool) string {
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tool := map[string]string{"new": "/usr/bin/true", "old": "/usr/bin/false"}[marker]
-	body, err := os.ReadFile(tool)
+	resources := filepath.Join(app, "Contents", "Resources")
+	if err := os.MkdirAll(resources, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(resources, "marker"), []byte(marker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile("/usr/bin/true")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -56,13 +63,14 @@ func zipBundle(t *testing.T, dir string) string {
 	return archive
 }
 
-// marker says which bundle is installed by running its executable.
+// marker says which bundle is installed.
 func marker(t *testing.T, app string) string {
 	t.Helper()
-	if exec.Command(filepath.Join(app, "Contents", "MacOS", "usagebat")).Run() == nil {
-		return "new"
+	body, err := os.ReadFile(filepath.Join(app, "Contents", "Resources", "marker"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return "old"
+	return string(body)
 }
 
 func TestInstallSwapsTheBundle(t *testing.T) {
