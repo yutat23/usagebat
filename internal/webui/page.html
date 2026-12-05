@@ -128,16 +128,16 @@ section { margin-bottom: 1.5rem; }
   white-space: nowrap;
   border: 0;
 }
+/* A grid rather than CSS columns: columns read top to bottom, so the third
+   service landed beside the first and light and dark colours were stacked
+   instead of side by side. */
 .settings-grid {
-  columns: 18rem;
-  column-gap: 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 0 1rem;
+  align-items: start;
 }
-.settings-grid section {
-  display: inline-block;
-  width: 100%;
-  margin: 0 0 1rem;
-  break-inside: avoid;
-}
+.settings-grid section { min-width: 0; margin: 0 0 1rem; }
 h2 {
   font-size: .78rem;
   font-weight: 650;
@@ -172,10 +172,13 @@ h2 {
 .status-lines { list-style: none; margin: 0; padding: 0; color: var(--fg); font-variant-numeric: tabular-nums; }
 .status-lines li + li { margin-top: .15rem; }
 .status-text.warn .status-lines li:first-child { color: var(--danger); }
+.preview-frame { margin: .6rem .75rem; padding: .6rem .75rem; border-radius: 8px; }
+.preview-frame.light { background: #ececee; }
+.preview-frame.dark { background: #2a2a2d; }
 .preview {
   display: block;
-  margin: .6rem .75rem;
-  max-width: calc(100% - 1.5rem);
+  max-width: 100%;
+  height: auto;
   image-rendering: pixelated;
 }
 .color-pair { display: flex; gap: .4rem; min-width: 0; }
@@ -481,7 +484,7 @@ body.busy { cursor: progress; }
           {{if .Detail}}<span class="status-detail">{{.Detail}}</span>{{end}}
         </div>
       {{else if eq .Kind 9}}
-        <img class="preview" src="{{.Value}}" alt="{{.Label}}">
+        <div class="preview-frame {{.Group}}"><img class="preview" src="{{.Image}}" alt="{{.Label}}"></div>
         {{template "note" .}}
       {{else if eq .Kind 2}}
         {{if .Href}}

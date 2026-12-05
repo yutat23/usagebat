@@ -202,7 +202,7 @@ func TestPageSplitsChartsFromSettings(t *testing.T) {
 	for _, want := range []string{
 		`class="col main"`, `class="tabbar"`, `class="settings-grid"`, `class="rows grid"`,
 		`data-tab-panel="overview"`, `max-width: 72rem`,
-		`columns: 18rem`, `break-inside: avoid`, `data-hover="`,
+		`grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr))`, `data-hover="`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %s", want)

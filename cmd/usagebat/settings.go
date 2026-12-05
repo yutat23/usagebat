@@ -74,6 +74,9 @@ func (a *app) applyRow(id, value string) error {
 	if handled, err := a.applyDataRow(id); handled {
 		return err
 	}
+	if theme, ok := strings.CutPrefix(id, idResetColorsPfx); ok {
+		return a.change(func(c *config.Config) error { return c.ResetThemeColors(theme) })
+	}
 	if strings.HasPrefix(id, "claude-profile:remove:") {
 		index, err := strconv.Atoi(strings.TrimPrefix(id, "claude-profile:remove:"))
 		if err != nil {
@@ -176,9 +179,7 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 		snap = &model.Snapshot{}
 	}
 	p := i18n.New(cfg.LanguageSetting())
-	editable := cfg.EditableSettings()
 	f := fields{p: p, defaults: config.Default()}
-	input := f.input
 
 	page := webui.Page{
 		Title:             p.T("settingsTitle"),
@@ -222,38 +223,9 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 		add(accountsID, accountsTitle, s)
 	}
 
-	colorFields := []struct{ key, label string }{
-		{"good", "colorGood"}, {"warn", "colorWarn"}, {"critical", "colorCritical"},
-		{"unknown", "colorUnknown"}, {"claude", "colorClaude"}, {"codex", "colorCodex"},
-		{"cursor", "colorCursor"}, {"antigravity", "colorAntigravity"},
-		{"period", "colorPeriod"}, {"textOnFill", "colorTextOnFill"},
+	for _, s := range a.appearanceSections(cfg, p, f) {
+		add(appearanceID, appearanceTitle, s)
 	}
-	for _, theme := range []struct {
-		key, title string
-		colors     config.ThemeColors
-	}{{"light", p.T("lightColors"), editable.Colors.Light},
-		{"dark", p.T("darkColors"), editable.Colors.Dark}} {
-		values := map[string]string{
-			"good": theme.colors.Good, "warn": theme.colors.Warn, "critical": theme.colors.Critical,
-			"unknown": theme.colors.Unknown, "claude": theme.colors.Claude, "codex": theme.colors.Codex,
-			"cursor": theme.colors.Cursor, "antigravity": theme.colors.Antigravity, "period": theme.colors.Period,
-			"textOnFill": theme.colors.TextOnFill,
-		}
-		section := webui.Section{Title: theme.title}
-		for _, field := range colorFields {
-			section.Rows = append(section.Rows, input("colors."+theme.key+"."+field.key,
-				p.T(field.label), values[field.key], "color", "", "", ""))
-		}
-		add(appearanceID, appearanceTitle, section)
-	}
-	thresholds := webui.Section{Title: p.T("colorThresholds")}
-	thresholds.Rows = append(thresholds.Rows,
-		input("colors.warnBelow", p.T("warnBelow"),
-			strconv.FormatFloat(editable.Colors.WarnBelow, 'f', -1, 64), "number", "1", "100", p.T("percentDetail")),
-		input("colors.criticalBelow", p.T("criticalBelow"),
-			strconv.FormatFloat(editable.Colors.CriticalBelow, 'f', -1, 64), "number", "1", "100", p.T("percentDetail")),
-	)
-	add(appearanceID, appearanceTitle, thresholds)
 
 	return page
 }

@@ -304,7 +304,7 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 		idRefresh: true, idTestNotification: true, idClearHistory: true, idCheckUpdateNow: true,
 	}
 	prefixes := []string{idModePfx, idSourcePfx, idLimitPfx, idLanguagePfx, idCollectPfx,
-		idServiceMovePfx, idOverviewWindowPfx, idCursorKeyClear, "setting:", "profile:", "claude-profile:"}
+		idServiceMovePfx, idOverviewWindowPfx, idCursorKeyClear, idResetColorsPfx, "setting:", "profile:", "claude-profile:"}
 
 	for _, section := range recordedApp(t).settingsPage().Sections {
 		for _, row := range section.Rows {
@@ -627,5 +627,43 @@ func TestClearingHistoryEmptiesTheCharts(t *testing.T) {
 		if row.ID == idClearHistory && !row.Disabled {
 			t.Error("clearing an empty history is still offered")
 		}
+	}
+}
+
+// The appearance tab shows the icon in both themes and can undo a palette.
+func TestAppearanceTabPreviewsAndResets(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	a := recordedApp(t)
+	previews := 0
+	for _, row := range allRows(a.settingsPage()) {
+		if row.Kind == webui.KindPreview && strings.HasPrefix(string(row.Image), "data:image/png;base64,") {
+			previews++
+		}
+		if row.ID == idResetColorsPfx+"light" && !row.Disabled {
+			t.Error("restoring colours that are already the defaults is offered")
+		}
+	}
+	if previews != 2 {
+		t.Fatalf("previews = %d, want light and dark", previews)
+	}
+	if err := a.applySetting("setting:colors.light.good", "#000000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.applySetting(idResetColorsPfx+"light", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.cfg.EditableSettings().Colors.Light.Good; got != config.Default().Colors.Light.Good {
+		t.Fatalf("light good = %s after reset", got)
+	}
+}
+
+func TestContrastRatio(t *testing.T) {
+	if got := contrast("#FFFFFF", "#000000"); got < 20.9 || got > 21.1 {
+		t.Errorf("white on black = %.2f, want 21", got)
+	}
+	if got := contrast("#777777", "#777777"); got != 1 {
+		t.Errorf("same colour = %.2f, want 1", got)
 	}
 }

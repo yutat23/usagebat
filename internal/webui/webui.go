@@ -48,7 +48,8 @@ const (
 	// KindStatus is a reading rather than a setting: a service's state, with
 	// Warn set when something needs the user's attention.
 	KindStatus
-	// KindPreview is a rendered image; Value is its data: URL.
+	// KindPreview is a rendered image: Image is its data: URL, Label its
+	// description and Group the theme ("light" or "dark") it is shown on.
 	KindPreview
 )
 
@@ -103,6 +104,9 @@ type Row struct {
 	Warn bool
 	// Lines are a KindStatus row's readings, one per line, under its label.
 	Lines []string
+	// Image is a KindPreview row's picture. It must come from the renderer:
+	// as a template.URL it is trusted and not filtered.
+	Image template.URL
 }
 
 // Section is a titled block of rows.

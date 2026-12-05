@@ -1476,6 +1476,23 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 	return fmt.Errorf("unknown editable setting %q", key)
 }
 
+// ResetThemeColors puts one theme's colours back to the shipped ones.
+func (c *Config) ResetThemeColors(theme string) error {
+	d := Default().Colors
+	c.mu.Lock()
+	switch theme {
+	case "light":
+		c.Colors.Light = d.Light
+	case "dark":
+		c.Colors.Dark = d.Dark
+	default:
+		c.mu.Unlock()
+		return fmt.Errorf("unknown color theme %q", theme)
+	}
+	c.mu.Unlock()
+	return c.Save()
+}
+
 // ClearCursorAPIKey forgets the stored Cursor key, so the credential from
 // `agent login` is used again.
 func (c *Config) ClearCursorAPIKey() error {
