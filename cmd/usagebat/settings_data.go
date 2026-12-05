@@ -88,13 +88,29 @@ func (a *app) historySections(cfg *config.Config, p i18n.Printer, f fields) []we
 	return out
 }
 
-// updateStatus says what the last check found, on the row that checks
-// again; an update found is a link to it instead.
-func (a *app) updateStatus(p i18n.Printer) webui.Row {
+// updateRows say what the last check found, on the row that checks again.
+// An update found is offered for installing instead, with its release notes
+// beside it; a copy that cannot replace itself gets only the link.
+func (a *app) updateRows(p i18n.Printer) []webui.Row {
 	st := a.updates.Status()
 	if latest := a.latest.Load(); latest != nil {
-		return webui.Row{Label: p.UpdateAvailable(latest.Version), Kind: webui.KindAction,
-			Href: latest.URL, Button: p.T("download")}
+		notes := webui.Row{Label: p.T("releaseNotes"), Kind: webui.KindAction, Href: latest.URL, Button: p.T("open")}
+		running, failed := a.updater.state()
+		install := webui.Row{ID: idInstallUpdate, Label: p.UpdateAvailable(latest.Version),
+			Detail: p.T("updateInstallDetail"), Kind: webui.KindAction, Button: p.T("updateNow"),
+			Confirm: fmt.Sprintf(p.T("confirmUpdate"), latest.Version), Done: p.T("updateStarted")}
+		switch err := selfUpdatable(); {
+		case err != nil:
+			notes.Label, notes.Detail = p.UpdateAvailable(latest.Version), p.T("updateManualDetail")
+			notes.Button = p.T("download")
+			return []webui.Row{notes}
+		case running:
+			install.Label, install.Detail, install.Disabled = p.T("updateInstalling"), p.T("updateInstallingDetail"), true
+		case failed != nil:
+			return []webui.Row{{Kind: webui.KindStatus, Warn: true, Label: p.T("updateFailed"),
+				Detail: failed.Error()}, install, notes}
+		}
+		return []webui.Row{install, notes}
 	}
 	row := webui.Row{ID: idCheckUpdateNow, Kind: webui.KindAction, Button: p.T("checkNow"),
 		Done: p.T("checked"), Disabled: st.Checking}
@@ -109,7 +125,7 @@ func (a *app) updateStatus(p i18n.Printer) webui.Row {
 	default:
 		row.Label = p.T("updateNotChecked")
 	}
-	return row
+	return []webui.Row{row}
 }
 
 // applyDataRow handles the Alerts & data tab's own actions.

@@ -318,9 +318,22 @@ Enable **Launch at startup** in the tray menu. It creates a per-user LaunchAgent
 
 The registration points to the app's current location. If you move the app or executable later, disable and re-enable the option.
 
+## Updates
+
+Turn on **Check for updates** under **Settings → General** and usagebat asks GitHub, at the interval you choose, whether a newer release exists. When one does, the tray menu and the settings page offer **Update to usagebat X.Y.Z…**. Nothing is downloaded or restarted until you click it.
+
+Clicking it downloads the release archive for your platform from GitHub, checks it, puts it in place of the running copy and restarts usagebat. The check has two parts:
+
+- Every release's `SHA256SUMS.txt` is signed with an Ed25519 key that only the release workflow holds, and the matching public key is built into the app. An archive is installed only if that signature verifies and the archive matches its line in the list.
+- On macOS, the new app's code signature must also verify before it replaces the old one.
+
+On macOS the app bundle is replaced where it is, such as `~/Applications/usagebat.app`. On Windows `usagebat.exe` is replaced, and the previous copy is removed the next time usagebat starts. A failed update leaves the current copy as it was and says why on the settings page.
+
+Copies built from source without a version cannot replace themselves; for those the offer links to the release page instead. Releases up to 0.7.1 predate the updater, so moving to the first release with it is a manual update. Releases published before signing began cannot be installed this way.
+
 ## Privacy
 
-usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Notification state stores only a shortened hash of the profile, reset ID, and expiry—not the raw reset ID. The latest figures are also kept in `status.json` beside the config file, readable only by you, for `usagebat status`. The socket it answers on is local to this machine and accepts no connections from the network.
+usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Notification state stores only a shortened hash of the profile, reset ID, and expiry—not the raw reset ID. The latest figures are also kept in `status.json` beside the config file, readable only by you, for `usagebat status`. The socket it answers on is local to this machine and accepts no connections from the network. The update check, which is off until you turn it on, reads only the latest release number from GitHub; an update downloads only release files from GitHub, and only when you click it.
 
 ## Troubleshooting
 

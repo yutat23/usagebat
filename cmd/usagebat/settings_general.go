@@ -139,7 +139,7 @@ func (a *app) generalSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 	interval.Disabled = !check.Enabled
 	updates.Rows = append(updates.Rows, interval)
 	if check.Enabled && a.updates != nil {
-		updates.Rows = append(updates.Rows, a.updateStatus(p))
+		updates.Rows = append(updates.Rows, a.updateRows(p)...)
 	}
 
 	files := webui.Section{Title: p.T("advanced")}
