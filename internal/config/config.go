@@ -44,15 +44,18 @@ func (m DisplayMode) Title() string {
 
 // SchemaVersion is the config layout this build writes. Bumping it makes
 // migrate rewrite the file once, so an added setting appears with its default.
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 // Config is the on-disk configuration.
 type Config struct {
-	Version        int                     `json:"version"`
-	Language       string                  `json:"language"`
-	DisplayMode    DisplayMode             `json:"displayMode"`
-	DisplaySources []string                `json:"displaySources"`
-	DisplayLimits  map[string]LimitDisplay `json:"displayLimits"`
+	Version        int         `json:"version"`
+	Language       string      `json:"language"`
+	DisplayMode    DisplayMode `json:"displayMode"`
+	DisplaySources []string    `json:"displaySources"`
+	// ServiceOrder is the order services appear in everywhere: the icon, the
+	// menu and the settings page. Unknown or missing ids are repaired on load.
+	ServiceOrder  []string                `json:"serviceOrder"`
+	DisplayLimits map[string]LimitDisplay `json:"displayLimits"`
 	// AutoShortest and Windows are retained only to migrate v1-v3 configs.
 	AutoShortest   bool          `json:"autoShortest,omitempty"`
 	Windows        []string      `json:"windows,omitempty"`
@@ -62,6 +65,7 @@ type Config struct {
 	Notifications  Notifications `json:"notifications"`
 	UpdateCheck    UpdateCheck   `json:"updateCheck"`
 	History        History       `json:"history"`
+	Overview       Overview      `json:"overview"`
 	Sources        Sources       `json:"sources"`
 
 	path string
@@ -105,6 +109,15 @@ type History struct {
 	Enabled         bool `json:"enabled"`
 	IntervalMinutes int  `json:"intervalMinutes"`
 	RetentionDays   int  `json:"retentionDays"`
+}
+
+// Overview chooses what the settings page charts. It is independent of the
+// icon: the icon is what to watch, the charts are what to look back at.
+type Overview struct {
+	// RangeDays is how far back the charts reach, at most the retention.
+	RangeDays int `json:"rangeDays"`
+	// Windows are the periods charted.
+	Windows []string `json:"windows"`
 }
 
 // LimitDisplay independently selects periods for one service.
@@ -273,6 +286,15 @@ type Editable struct {
 	History        History
 	ClaudeProfiles []Profile
 	CodexProfiles  []Profile
+	// Connections are how each service is reached.
+	ClaudeCLIPath string
+	ClaudeTimeout int
+	CodexCLIPath  string
+	CodexTimeout  int
+	CursorTimeout int
+	// CursorAPIKeySet says whether a key is stored; the key itself never
+	// leaves the config file.
+	CursorAPIKeySet bool
 }
 
 // Icon returns the abbreviation to draw, at most two characters.
@@ -295,6 +317,8 @@ func Default() *Config {
 		Language:       "auto",
 		DisplayMode:    ModeBoth,
 		DisplaySources: append([]string(nil), allDisplaySources...),
+		ServiceOrder:   append([]string(nil), allDisplaySources...),
+		Overview:       Overview{RangeDays: 7, Windows: []string{"5h", "weekly", "monthly"}},
 		DisplayLimits: map[string]LimitDisplay{
 			model.SourceClaudeCode: {AutoShortest: true, Windows: []string{"5h"}},
 			model.SourceCodex:      {AutoShortest: true, Windows: []string{"5h"}},
@@ -428,7 +452,8 @@ func Load() (*Config, error) {
 // V4 made period selection independent per service. V5 added separate light
 // and dark palettes. V6 added localization and reset-expiry notifications.
 // V7 added the update check. V8 added independently named Claude profiles.
-// V9 added Cursor. V10 added Antigravity.
+// V9 added Cursor. V10 added Antigravity. V11 added the service order and
+// the overview's own chart selection; normalise fills both in.
 func (c *Config) migrate(data []byte) bool {
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(data, &raw) != nil {
@@ -625,6 +650,16 @@ func (c *Config) normalise() {
 	if c.Icon.WindowsLayout != "stack" && c.Icon.WindowsLayout != "single" {
 		c.Icon.WindowsLayout = "stack"
 	}
+	c.ServiceOrder = normaliseOrder(c.ServiceOrder)
+	if c.Overview.RangeDays < 1 {
+		c.Overview.RangeDays = 7
+	}
+	if c.Overview.RangeDays > c.History.RetentionDays {
+		c.Overview.RangeDays = c.History.RetentionDays
+	}
+	if len(enabledWindows(c.Overview.Windows)) == 0 {
+		c.Overview.Windows = []string{"5h", "weekly", "monthly"}
+	}
 	if len(c.EnabledDisplaySources()) == 0 {
 		c.DisplaySources = append([]string(nil), Default().DisplaySources...)
 	}
@@ -736,21 +771,255 @@ func (c *Config) enabledDisplaySourcesLocked() []string {
 		set[id] = true
 	}
 	out := make([]string, 0, len(set))
-	for _, id := range allDisplaySources {
-		if set[id] {
-			out = append(out, id)
-			delete(set, id)
+	// Services in the user's order; each one's selected accounts follow it in
+	// config order, since accounts have no canonical order to fall back on.
+	for _, family := range normaliseOrder(c.ServiceOrder) {
+		if set[family] {
+			out = append(out, family)
+			delete(set, family)
 		}
-	}
-	// Whatever is left names an account. Config order decides theirs, since
-	// there is no canonical order to fall back on.
-	for _, id := range c.DisplaySources {
-		if set[id] {
-			out = append(out, id)
-			delete(set, id)
+		for _, id := range c.DisplaySources {
+			if set[id] && familyOf(id) == family {
+				out = append(out, id)
+				delete(set, id)
+			}
 		}
 	}
 	return out
+}
+
+// familyOf strips the account off a source id: "codex:work-1a2b" is codex.
+func familyOf(id string) string {
+	family, _, _ := strings.Cut(id, ":")
+	return family
+}
+
+// normaliseOrder keeps the known services once each, in the given order, and
+// appends any that are missing in their default order.
+func normaliseOrder(order []string) []string {
+	known := map[string]bool{}
+	for _, id := range allDisplaySources {
+		known[id] = true
+	}
+	out := make([]string, 0, len(allDisplaySources))
+	seen := map[string]bool{}
+	for _, id := range order {
+		if known[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range allDisplaySources {
+		if !seen[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// Services returns the service ids in the user's order.
+func (c *Config) Services() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return normaliseOrder(c.ServiceOrder)
+}
+
+// MoveService moves one service earlier (offset -1) or later (+1).
+func (c *Config) MoveService(id string, offset int) error {
+	c.mu.Lock()
+	order := normaliseOrder(c.ServiceOrder)
+	at := -1
+	for i, candidate := range order {
+		if candidate == id {
+			at = i
+		}
+	}
+	target := at + offset
+	if at < 0 || target < 0 || target >= len(order) {
+		c.mu.Unlock()
+		return fmt.Errorf("cannot move service %q by %d", id, offset)
+	}
+	order[at], order[target] = order[target], order[at]
+	c.ServiceOrder = order
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// Collecting reports whether a service is read at all.
+func (c *Config) Collecting(family string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.collectingLocked(family)
+}
+
+func (c *Config) collectingLocked(family string) bool {
+	switch family {
+	case model.SourceClaudeCode:
+		return c.Sources.ClaudeCode.Enabled
+	case model.SourceCodex:
+		return c.Sources.Codex.Enabled
+	case model.SourceCursor:
+		return c.Sources.Cursor.Enabled
+	case model.SourceAntigravity:
+		return c.Sources.Antigravity.Enabled
+	}
+	return false
+}
+
+// ToggleCollecting turns reading a service on or off, keeping at least one.
+// A service that is not read has nothing to draw, so it also leaves the icon
+// for as long as it is off; turning it back on puts it back.
+func (c *Config) ToggleCollecting(family string) error {
+	c.mu.Lock()
+	var flag *bool
+	switch family {
+	case model.SourceClaudeCode:
+		flag = &c.Sources.ClaudeCode.Enabled
+	case model.SourceCodex:
+		flag = &c.Sources.Codex.Enabled
+	case model.SourceCursor:
+		flag = &c.Sources.Cursor.Enabled
+	case model.SourceAntigravity:
+		flag = &c.Sources.Antigravity.Enabled
+	default:
+		c.mu.Unlock()
+		return fmt.Errorf("unknown service %q", family)
+	}
+	if *flag {
+		others := 0
+		for _, id := range allDisplaySources {
+			if id != family && c.collectingLocked(id) {
+				others++
+			}
+		}
+		if others == 0 {
+			c.mu.Unlock()
+			return problem(ProblemLastCollector)
+		}
+	}
+	*flag = !*flag
+	c.keepIconPopulatedLocked()
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// keepIconPopulatedLocked puts the first service being read into the icon
+// when none of the services it draws is being read any more, so switching a
+// service off cannot leave the icon blank.
+func (c *Config) keepIconPopulatedLocked() {
+	for _, id := range c.DisplaySources {
+		if c.collectingLocked(familyOf(id)) {
+			return
+		}
+	}
+	for _, family := range normaliseOrder(c.ServiceOrder) {
+		if c.collectingLocked(family) {
+			c.DisplaySources = append(c.DisplaySources, family)
+			return
+		}
+	}
+}
+
+// DisplayedAccounts reports, for one service with the given accounts, which
+// of them the icon draws.
+func (c *Config) DisplayedAccounts(family string, accounts []string) map[string]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]bool{}
+	for _, id := range c.DisplaySources {
+		if id == family {
+			for _, account := range accounts {
+				out[account] = true
+			}
+		} else if familyOf(id) == family {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// ToggleDisplayAccount draws or hides one account of a service. Selecting the
+// whole service is stored as the service id, so an account added later is
+// drawn too; the selection collapses back to it once every account is on.
+func (c *Config) ToggleDisplayAccount(account string, accounts []string) error {
+	family := familyOf(account)
+	c.mu.Lock()
+	shown := map[string]bool{}
+	whole := false
+	var rest []string
+	for _, id := range c.DisplaySources {
+		switch {
+		case id == family:
+			whole = true
+		case familyOf(id) == family:
+			shown[id] = true
+		default:
+			rest = append(rest, id)
+		}
+	}
+	if whole {
+		for _, id := range accounts {
+			shown[id] = true
+		}
+	}
+	shown[account] = !shown[account]
+	selected := []string{}
+	for _, id := range accounts {
+		if shown[id] {
+			selected = append(selected, id)
+		}
+	}
+	next := rest
+	switch {
+	case len(selected) == len(accounts):
+		next = append(next, family)
+	default:
+		next = append(next, selected...)
+	}
+	if len(next) == 0 {
+		c.mu.Unlock()
+		return problem(ProblemLastSource)
+	}
+	c.DisplaySources = next
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// OverviewSettings returns the chart selection.
+func (c *Config) OverviewSettings() (int, []model.Window) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Overview.RangeDays, enabledWindows(c.Overview.Windows)
+}
+
+// ToggleOverviewWindow charts or stops charting one period, keeping one.
+func (c *Config) ToggleOverviewWindow(w model.Window) error {
+	c.mu.Lock()
+	cur := enabledWindows(c.Overview.Windows)
+	on := false
+	for _, x := range cur {
+		on = on || x == w
+	}
+	if on && len(cur) == 1 {
+		c.mu.Unlock()
+		return problem(ProblemLastWindow)
+	}
+	var next []string
+	for _, x := range model.AllWindows {
+		keep := false
+		for _, y := range cur {
+			keep = keep || x == y
+		}
+		if x == w {
+			keep = !on
+		}
+		if keep {
+			next = append(next, string(x))
+		}
+	}
+	c.Overview.Windows = next
+	c.mu.Unlock()
+	return c.Save()
 }
 
 // ToggleDisplaySource includes or excludes a provider family from the icon,
@@ -766,26 +1035,29 @@ func (c *Config) ToggleDisplaySource(id string) error {
 		return nil
 	}
 	cur := c.enabledDisplaySourcesLocked()
-	on := false
+	on, others := false, 0
 	for _, candidate := range cur {
-		on = on || candidate == id
+		if familyOf(candidate) == id {
+			on = true
+		} else if c.collectingLocked(familyOf(candidate)) {
+			// A service that is not read draws nothing, so it does not count.
+			others++
+		}
 	}
-	if on && len(cur) == 1 {
+	if on && others == 0 {
 		c.mu.Unlock()
-		return nil
+		return problem(ProblemLastSource)
 	}
-	next := make([]string, 0, len(allDisplaySources))
-	for _, candidate := range allDisplaySources {
-		keep := false
-		for _, selected := range cur {
-			keep = keep || selected == candidate
+	// Turning a service off drops any of its accounts named one by one, too;
+	// turning it on selects it whole.
+	next := make([]string, 0, len(cur)+1)
+	for _, selected := range cur {
+		if familyOf(selected) != id {
+			next = append(next, selected)
 		}
-		if candidate == id {
-			keep = !on
-		}
-		if keep {
-			next = append(next, candidate)
-		}
+	}
+	if !on {
+		next = append(next, id)
 	}
 	c.DisplaySources = next
 	c.mu.Unlock()
@@ -851,7 +1123,7 @@ func (c *Config) ToggleWindow(source string, w model.Window) error {
 	}
 	if on && len(cur) == 1 {
 		c.mu.Unlock()
-		return nil
+		return problem(ProblemLastWindow)
 	}
 	next := make([]string, 0, len(model.AllWindows))
 	for _, x := range model.AllWindows {
@@ -999,6 +1271,13 @@ func (c *Config) EditableSettings() Editable {
 		History:        c.History,
 		ClaudeProfiles: append([]Profile(nil), c.Sources.ClaudeCode.Profiles...),
 		CodexProfiles:  append([]Profile(nil), c.Sources.Codex.Profiles...),
+
+		ClaudeCLIPath:   c.Sources.ClaudeCode.UsageCommand.Path,
+		ClaudeTimeout:   c.Sources.ClaudeCode.UsageCommand.TimeoutSeconds,
+		CodexCLIPath:    c.Sources.Codex.Path,
+		CodexTimeout:    c.Sources.Codex.TimeoutSeconds,
+		CursorTimeout:   c.Sources.Cursor.TimeoutSeconds,
+		CursorAPIKeySet: strings.TrimSpace(c.Sources.Cursor.APIKey) != "",
 	}
 	out.Notifications.BankedResetExpiry.ThresholdHours = append([]int(nil),
 		c.Notifications.BankedResetExpiry.ThresholdHours...)
@@ -1019,21 +1298,33 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		if err == nil {
 			c.RefreshSeconds = parsed
 		}
+	case "icon.dotSize":
+		var parsed float64
+		parsed, err = boundedFloat(value, 0.8, 2)
+		if err == nil {
+			c.Icon.DotSize = parsed
+		}
 	case "icon.windowsLayout":
 		if value != "stack" && value != "single" {
-			err = fmt.Errorf("invalid Windows icon layout %q", value)
+			err = problem(ProblemLayout)
 		} else {
 			c.Icon.WindowsLayout = value
 		}
 	case "colors.warnBelow":
 		var parsed float64
 		parsed, err = boundedFloat(value, 1, 100)
+		if err == nil && c.Colors.CriticalBelow >= parsed {
+			err = problem(ProblemThresholdOrder, parsed, c.Colors.CriticalBelow)
+		}
 		if err == nil {
 			c.Colors.WarnBelow = parsed
 		}
 	case "colors.criticalBelow":
 		var parsed float64
 		parsed, err = boundedFloat(value, 1, 100)
+		if err == nil && parsed >= c.Colors.WarnBelow {
+			err = problem(ProblemThresholdOrder, c.Colors.WarnBelow, parsed)
+		}
 		if err == nil {
 			c.Colors.CriticalBelow = parsed
 		}
@@ -1060,6 +1351,38 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		parsed, err = boundedInt(value, 1, 3650)
 		if err == nil {
 			c.History.RetentionDays = parsed
+			// The charts cannot reach back past what is kept.
+			if c.Overview.RangeDays > parsed {
+				c.Overview.RangeDays = parsed
+			}
+		}
+	case "overview.rangeDays":
+		var parsed int
+		parsed, err = boundedInt(value, 1, c.History.RetentionDays)
+		if err == nil {
+			c.Overview.RangeDays = parsed
+		}
+	case "claude.cliPath":
+		c.Sources.ClaudeCode.UsageCommand.Path = value
+	case "codex.cliPath":
+		c.Sources.Codex.Path = value
+	case "claude.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.ClaudeCode.UsageCommand.TimeoutSeconds = parsed
+		}
+	case "codex.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.Codex.TimeoutSeconds = parsed
+		}
+	case "cursor.timeoutSeconds":
+		var parsed int
+		parsed, err = boundedInt(value, 5, 300)
+		if err == nil {
+			c.Sources.Cursor.TimeoutSeconds = parsed
 		}
 	case "updateCheck.intervalHours":
 		var parsed int
@@ -1081,7 +1404,7 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 	parts := strings.Split(key, ".")
 	if len(parts) == 3 && parts[0] == "colors" {
 		if !validHexColor(value) {
-			return fmt.Errorf("invalid color %q", value)
+			return problem(ProblemColor)
 		}
 		var theme *ThemeColors
 		switch parts[1] {
@@ -1133,14 +1456,14 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 		switch parts[3] {
 		case "path":
 			if value == "" {
-				return fmt.Errorf("%s profile path cannot be empty", name)
+				return problem(ProblemPathEmpty)
 			}
 			profile.Path = value
 		case "label":
 			profile.Label = value
 		case "short":
 			if len([]rune(value)) > 2 {
-				return fmt.Errorf("%s profile abbreviation must be at most two characters", name)
+				return problem(ProblemAbbreviation)
 			}
 			profile.Short = value
 		default:
@@ -1151,12 +1474,56 @@ func (c *Config) setEditableColorOrProfile(key, value string) error {
 	return fmt.Errorf("unknown editable setting %q", key)
 }
 
-// AddClaudeProfile appends a separately authenticated Claude configuration.
-func (c *Config) AddClaudeProfile() error {
+// ResetThemeColors puts one theme's colours back to the shipped ones.
+func (c *Config) ResetThemeColors(theme string) error {
+	d := Default().Colors
 	c.mu.Lock()
-	c.Sources.ClaudeCode.Profiles = append(c.Sources.ClaudeCode.Profiles, Profile{Path: "auto"})
+	switch theme {
+	case "light":
+		c.Colors.Light = d.Light
+	case "dark":
+		c.Colors.Dark = d.Dark
+	default:
+		c.mu.Unlock()
+		return fmt.Errorf("unknown color theme %q", theme)
+	}
 	c.mu.Unlock()
 	return c.Save()
+}
+
+// AddClaudeProfile appends a separately authenticated Claude configuration.
+func (c *Config) AddClaudeProfile(path string) error {
+	return c.addProfile(&c.Sources.ClaudeCode.Profiles, path)
+}
+
+// addProfile appends an account directory, refusing a blank path and one
+// that is already listed. Whether the directory exists is for the caller,
+// which can look at the disk, to check.
+func (c *Config) addProfile(profiles *[]Profile, path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return problem(ProblemPathEmpty)
+	}
+	c.mu.Lock()
+	for _, existing := range *profiles {
+		if sameProfilePath(existing.Path, path) {
+			c.mu.Unlock()
+			return problem(ProblemDuplicateProfile)
+		}
+	}
+	*profiles = append(*profiles, Profile{Path: path})
+	c.mu.Unlock()
+	return c.Save()
+}
+
+func sameProfilePath(a, b string) bool {
+	norm := func(p string) string {
+		if p == "" || p == "auto" {
+			return "auto"
+		}
+		return filepath.Clean(p)
+	}
+	return norm(a) == norm(b)
 }
 
 // RemoveClaudeProfile removes one profile while retaining at least one source.
@@ -1168,7 +1535,7 @@ func (c *Config) RemoveClaudeProfile(index int) error {
 	}
 	if len(c.Sources.ClaudeCode.Profiles) == 1 {
 		c.mu.Unlock()
-		return fmt.Errorf("at least one Claude profile is required")
+		return problem(ProblemLastProfile)
 	}
 	c.Sources.ClaudeCode.Profiles = append(c.Sources.ClaudeCode.Profiles[:index],
 		c.Sources.ClaudeCode.Profiles[index+1:]...)
@@ -1191,12 +1558,9 @@ func (c *Config) MoveClaudeProfile(index, offset int) error {
 	return c.Save()
 }
 
-// AddCodexProfile appends a profile ready to be filled in on the page.
-func (c *Config) AddCodexProfile() error {
-	c.mu.Lock()
-	c.Sources.Codex.Profiles = append(c.Sources.Codex.Profiles, Profile{Path: "auto"})
-	c.mu.Unlock()
-	return c.Save()
+// AddCodexProfile appends a Codex home.
+func (c *Config) AddCodexProfile(path string) error {
+	return c.addProfile(&c.Sources.Codex.Profiles, path)
 }
 
 // RemoveCodexProfile removes one profile while retaining at least one source.
@@ -1208,7 +1572,7 @@ func (c *Config) RemoveCodexProfile(index int) error {
 	}
 	if len(c.Sources.Codex.Profiles) == 1 {
 		c.mu.Unlock()
-		return fmt.Errorf("at least one Codex profile is required")
+		return problem(ProblemLastProfile)
 	}
 	c.Sources.Codex.Profiles = append(c.Sources.Codex.Profiles[:index],
 		c.Sources.Codex.Profiles[index+1:]...)
@@ -1235,7 +1599,7 @@ func (c *Config) MoveCodexProfile(index, offset int) error {
 func boundedInt(value string, min, max int) (int, error) {
 	n, err := strconv.Atoi(value)
 	if err != nil || n < min || n > max {
-		return 0, fmt.Errorf("value must be between %d and %d", min, max)
+		return 0, problem(ProblemRange, min, max)
 	}
 	return n, nil
 }
@@ -1243,7 +1607,7 @@ func boundedInt(value string, min, max int) (int, error) {
 func boundedFloat(value string, min, max float64) (float64, error) {
 	n, err := strconv.ParseFloat(value, 64)
 	if err != nil || n < min || n > max {
-		return 0, fmt.Errorf("value must be between %g and %g", min, max)
+		return 0, problem(ProblemRange, min, max)
 	}
 	return n, nil
 }
@@ -1253,7 +1617,7 @@ func positiveIntList(value string, min, max int) ([]int, error) {
 		return r == ',' || r == '\u3001' || r == ' ' || r == '\t'
 	})
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("at least one value is required")
+		return nil, problem(ProblemRequired)
 	}
 	values := make([]int, 0, len(fields))
 	for _, field := range fields {
@@ -1332,3 +1696,20 @@ func (c *Config) ToggleUpdateCheck() error {
 
 // FilePath is the resolved config path.
 func (c *Config) FilePath() string { return c.path }
+
+// SourcesFingerprint changes whenever something the providers are built from
+// changes, and only then. The app compares it across an edit to decide whether
+// the providers — and the caches they hold — have to be rebuilt.
+func (c *Config) SourcesFingerprint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, err := json.Marshal(struct {
+		Sources Sources
+		Order   []string
+	}{c.Sources, normaliseOrder(c.ServiceOrder)})
+	if err != nil {
+		// Unreachable for these plain fields; rebuilding is the safe answer.
+		return time.Now().String()
+	}
+	return string(data)
+}

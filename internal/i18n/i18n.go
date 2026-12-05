@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/model"
 )
 
@@ -34,19 +35,12 @@ func (p Printer) Language() string { return p.lang }
 func (p Printer) Japanese() bool   { return p.lang == JA }
 
 var messages = map[string][2]string{
-	"iconStyle":               {"Icon style", "アイコン表示"},
+	"iconStyle":               {"Style", "表示方法"},
 	"modeBoth":                {"Battery + %", "バッテリー + %"},
 	"modeBattery":             {"Battery only", "バッテリーのみ"},
 	"modePercent":             {"% only", "%のみ"},
-	"servicesShown":           {"Services shown in icon", "アイコンに表示するサービス"},
-	"claudeLimits":            {"Claude Code limits", "Claude Codeの制限"},
-	"codexLimits":             {"Codex limits", "Codexの制限"},
-	"cursorLimits":            {"Cursor limits", "Cursorの制限"},
-	"antigravityLimits":       {"Antigravity (Gemini) limits", "Antigravity（Gemini）の制限"},
-	"shortest":                {"Shortest available", "最短の制限"},
 	"launchAtStartup":         {"Launch at startup", "OS起動時に自動起動"},
 	"refreshNow":              {"Refresh now", "今すぐ更新"},
-	"openConfig":              {"Open config file…", "設定ファイルを開く…"},
 	"viewOnGitHub":            {"View on GitHub…", "GitHubで見る…"},
 	"settings":                {"Settings…", "設定…"},
 	"settingsTitle":           {"usagebat", "usagebat"},
@@ -56,18 +50,27 @@ var messages = map[string][2]string{
 	"chartTokens":             {"Token usage", "トークン消費量"},
 	"chartActivity":           {"When you use it", "時間帯別の使用傾向"},
 	"chartActivityUnit":       {"% of the limit used that hour", "その時間に減った残量%"},
+	"chartsHistoryOff":        {"Charts need usage history, which is turned off. Turn it on under History.", "グラフには使用履歴が必要ですが、記録がオフです。「履歴」でオンにしてください。"},
+	"chartsNoSeries":          {"Nothing has been recorded for the chosen periods yet.", "選んだ期間の記録はまだありません。"},
+	"chartActivityHelp":       {"How much of the limit was used in each hour of the week, in local time, added up over the range — so a busy hour can pass 100%. Darker is more, on one scale shared by every service. Outlined cells are hours nothing was recorded for.", "曜日・時間帯（ローカル時刻）ごとに、表示範囲内で消費した制限の割合を合計したものです。そのため100%を超えることがあります。色が濃いほど多く、全サービス共通の尺度です。枠だけのマスは記録のない時間帯です。"},
+	"chartRange":              {"Range", "表示範囲"},
+	"statusNow":               {"Right now", "現在の残量"},
+	"readingFrom":             {"Reading from %s", "%s時点の値"},
+	"percentLeft":             {"%s left", "残り%s"},
+	"summaryRemaining":        {"Now %.0f%% left; lowest %.0f%% at %s.", "現在の残り%.0f%%、最低は%.0f%%（%s）。"},
+	"summaryTokens":           {"%s tokens in total; most in one interval %s at %s.", "合計%sトークン、最多は%s（%s）。"},
+	"summaryHeat":             {"Heaviest use on %s around %d:00.", "最も使っているのは%s %d時台です。"},
 	"chartsPending":           {"Charts appear once usagebat has collected a few hours of history.", "数時間ぶん記録するとグラフが表示されます。"},
 	"recordHistory":           {"Record usage history on this machine", "使用履歴をこの端末に記録する"},
 	"historyDetail":           {"Kept locally and pruned automatically; nothing is uploaded.", "ローカルにのみ保存し、古いものは自動削除します。外部送信はありません。"},
 	"updateDetail":            {"Reads a release number from GitHub. Nothing about you is sent.", "GitHubからリリース番号のみ取得します。利用者の情報は送信しません。"},
-	"lastDays":                {"Last 7 days", "直近7日間"},
 	"chartNoData":             {"No data", "データなし"},
 	"quit":                    {"Quit", "終了"},
 	"language":                {"Language / 言語", "言語 / Language"},
 	"systemDefault":           {"System default", "システム設定"},
 	"english":                 {"English", "English"},
 	"japanese":                {"日本語", "日本語"},
-	"notifications":           {"Banked reset expiry notifications", "banked resetの期限切れ通知"},
+	"notifications":           {"Codex banked reset expiry alerts", "Codexのbanked reset期限切れ通知"},
 	"limitAlerts":             {"Warn when a limit runs low", "残量が少なくなったら通知"},
 	"weekly":                  {"Weekly", "週間"},
 	"monthly":                 {"Monthly", "月間"},
@@ -83,20 +86,16 @@ var messages = map[string][2]string{
 	"layoutStack":             {"Stack multiple limits", "複数の制限を積み重ねる"},
 	"layoutSingle":            {"Show the tightest limit", "最も厳しい制限だけ表示"},
 	"refreshInterval":         {"Refresh interval", "更新間隔"},
-	"secondsDetail":           {"Seconds (5–3600)", "秒（5〜3600）"},
 	"notificationSettings":    {"Notifications", "通知"},
 	"expiryThresholds":        {"Expiry warning times", "期限切れの通知タイミング"},
-	"hoursListDetail":         {"Hours before expiry, separated by commas", "期限切れまでの時間をカンマ区切りで指定"},
+	"hoursListDetail":         {"Separated by commas (1–8760)", "カンマ区切り（1〜8760）"},
 	"remainingThresholds":     {"Low-limit thresholds", "残量の通知しきい値"},
-	"percentListDetail":       {"Remaining percentages, separated by commas", "残量%をカンマ区切りで指定"},
+	"percentListDetail":       {"Remaining percentages, separated by commas (1–100)", "残量%をカンマ区切りで（1〜100）"},
 	"historySettings":         {"History", "履歴"},
 	"historyInterval":         {"Recording interval", "記録間隔"},
 	"historyRetention":        {"Retention period", "保存期間"},
-	"minutesDetail":           {"Minutes", "分"},
-	"daysDetail":              {"Days", "日"},
 	"updateSettings":          {"Updates", "更新確認"},
 	"updateInterval":          {"Check interval", "確認間隔"},
-	"hoursDetail":             {"Hours", "時間"},
 	"codexAccounts":           {"Codex accounts", "Codexアカウント"},
 	"codexAccount":            {"Codex account", "Codexアカウント"},
 	"claudeAccounts":          {"Claude Code accounts", "Claude Codeアカウント"},
@@ -106,14 +105,11 @@ var messages = map[string][2]string{
 	"claudeProfilePathDetail": {"“auto” uses CLAUDE_CONFIG_DIR or ~/.claude", "「auto」はCLAUDE_CONFIG_DIRまたは~/.claudeを使用"},
 	"profileLabel":            {"Display name", "表示名"},
 	"profileLabelDetail":      {"Optional name shown in menus and charts", "メニューとグラフに表示する任意の名前"},
-	"profileLabelPlaceholder": {"Work", "仕事"},
+	"profileLabelPlaceholder": {"e.g. Work", "例: 仕事"},
 	"profileShort":            {"Icon abbreviation", "アイコンの略称"},
 	"profileShortDetail":      {"Optional, up to two characters", "任意、2文字まで"},
-	"profileShortPlaceholder": {"CW", "CW"},
-	"addAccount":              {"Add account", "アカウントを追加"},
-	"removeAccount":           {"Remove this account", "このアカウントを削除"},
-	"moveAccountUp":           {"↑ Move earlier", "↑ 前に移動"},
-	"moveAccountDown":         {"↓ Move later", "↓ 後ろに移動"},
+	"profileShortPlaceholder": {"e.g. W", "例: W"},
+	"addAccount":              {"Add an account", "アカウントを追加"},
 	"lightColors":             {"Light mode colors", "ライトモードの配色"},
 	"darkColors":              {"Dark mode colors", "ダークモードの配色"},
 	"colorGood":               {"Normal", "正常"},
@@ -129,15 +125,154 @@ var messages = map[string][2]string{
 	"colorThresholds":         {"Color thresholds", "配色のしきい値"},
 	"warnBelow":               {"Warning below", "警告にする残量"},
 	"criticalBelow":           {"Critical below", "危険にする残量"},
-	"percentDetail":           {"Remaining percent (1–100)", "残量%（1〜100）"},
 	"overview":                {"Overview", "概要"},
 	"settingsNavigation":      {"Settings sections", "設定カテゴリ"},
-	"generalSettings":         {"General", "一般"},
-	"accountSettings":         {"Accounts", "アカウント"},
-	"alertsAndData":           {"Alerts & data", "通知とデータ"},
-	"appearanceSettings":      {"Appearance", "外観"},
 	"saved":                   {"Saved", "保存しました"},
 	"saveFailed":              {"Could not save", "保存できませんでした"},
+	"sessionEnded": {"The settings page lost its connection to usagebat. Open it again from the menu (Settings…).",
+		"usagebatとの接続が切れました。メニューの「設定…」から開き直してください。"},
+	"refreshTimedOut": {"The refresh is taking longer than 30 seconds; it keeps running in the background.",
+		"更新が30秒以内に終わりませんでした。バックグラウンドで続けています。"},
+	"refreshed":                      {"Refreshed", "更新しました"},
+	"opened":                         {"Opened", "開きました"},
+	"fetching":                       {"Fetching…", "取得中…"},
+	"moved":                          {"Moved", "移動しました"},
+	"collectService":                 {"Read usage", "使用量を取得する"},
+	"showInIcon":                     {"Show in the icon", "アイコンに表示する"},
+	"periodsAuto":                    {"Automatic", "自動"},
+	"periodsAutoNow":                 {"Now the shortest, %s", "いまは最短の%s"},
+	"periodsManual":                  {"Choose", "手動で選ぶ"},
+	"serviceNotFound":                {"Not found on this machine", "この端末では見つかりません"},
+	"serviceNotFound.claude-code":    {"Install Claude Code and sign in with `claude`.", "Claude Codeをインストールし、`claude` でサインインしてください。"},
+	"serviceNotFound.codex":          {"Install the Codex CLI and sign in with `codex login`.", "Codex CLIをインストールし、`codex login` でサインインしてください。"},
+	"serviceNotFound.cursor":         {"Sign in with `agent login`, or set sources.cursor.apiKey in the config file.", "`agent login` でサインインするか、設定ファイルの sources.cursor.apiKey を設定してください。"},
+	"serviceNotFound.antigravity":    {"Start Antigravity and sign in.", "Antigravityを起動してサインインしてください。"},
+	"windowsLayoutDetail":            {"How the Windows tray icon fits more than one bar", "Windowsのトレイアイコンに複数のバーをどう収めるか"},
+	"refreshSettings":                {"Refreshing", "使用量の更新"},
+	"lastRefreshed":                  {"Last refreshed at %s", "最終更新 %s"},
+	"appSettings":                    {"App", "アプリ"},
+	"added":                          {"Added", "追加しました"},
+	"removed":                        {"Removed", "削除しました"},
+	"add":                            {"Add", "追加"},
+	"addDetected":                    {"Add %s (found on this machine)", "%s を追加（この端末で検出）"},
+	"addByPath":                      {"Directory", "ディレクトリ"},
+	"addByPathDetail":                {"The account's configuration directory", "アカウントの設定ディレクトリ"},
+	"examplePlaceholder":             {"e.g. %s", "例: %s"},
+	"confirmRemoveAccount":           {"Stop tracking %s? Nothing is deleted from disk.", "%s の追跡をやめますか？ディスク上のファイルは削除しません。"},
+	"accountReading":                 {"Reading normally", "正常に取得できています"},
+	"accountNoReading":               {"No reading yet — it appears after the next refresh", "まだ値がありません。次の更新で表示されます"},
+	"serviceFound":                   {"Found on this machine", "この端末で見つかりました"},
+	"cliPath":                        {"CLI path", "CLIのパス"},
+	"cliPathDetail":                  {"Leave empty to find it on PATH", "空欄ならPATHから自動で探します"},
+	"autoDetect":                     {"Detect automatically", "自動検出"},
+	"timeout":                        {"Timeout", "タイムアウト"},
+	"problem.duplicateProfile":       {"That directory is already an account", "そのディレクトリはすでに登録されています"},
+	"problem.pathMissing":            {"There is no directory at that path", "そのパスにディレクトリがありません"},
+	"problem.noSessions":             {"Codex has never been used with this directory (no sessions folder)", "このディレクトリではCodexが使われていません（sessionsフォルダがありません）"},
+	"notificationsDetail":            {"Warns before an earned Codex reset expires unused", "獲得したCodexのリセットが未使用のまま期限切れになる前に通知します"},
+	"limitAlertsDetail":              {"Watches the limits the icon draws", "アイコンに表示中の制限を監視します"},
+	"testNotification":               {"Send a test notification", "テスト通知を送る"},
+	"testNotificationSent":           {"Sent — check that it appeared", "送信しました。表示されたか確認してください"},
+	"testNotificationTitle":          {"usagebat test notification", "usagebatのテスト通知"},
+	"testNotificationBody":           {"Notifications from usagebat will look like this.", "usagebatからの通知はこのように表示されます。"},
+	"notificationsUnavailable":       {"This copy of usagebat cannot show notifications", "このusagebatは通知を表示できません"},
+	"notificationsUnavailableDetail": {"macOS only delivers notifications to the app bundle; start usagebat.app instead of the bare binary.", "macOSはアプリバンドルにのみ通知を届けます。バイナリ単体ではなくusagebat.appから起動してください。"},
+	"historyFile":                    {"History file", "履歴ファイル"},
+	"clearHistory":                   {"Delete recorded history", "記録した履歴を削除"},
+	"confirmClearHistory":            {"Delete all recorded history? The charts start over.", "記録した履歴をすべて削除しますか？グラフは最初からになります。"},
+	"updateChecking":                 {"Checking…", "確認中…"},
+	"updateCheckFailed":              {"Could not check for updates", "更新を確認できませんでした"},
+	"lastChecked":                    {"Last checked %s", "最終確認 %s"},
+	"updateNotChecked":               {"Not checked yet", "まだ確認していません"},
+	"checkNow":                       {"Check now", "今すぐ確認"},
+	"checked":                        {"Checked", "確認しました"},
+	"iconPreview":                    {"Icon preview", "アイコンのプレビュー"},
+	"resetColors":                    {"Restore the default colours", "既定の配色に戻す"},
+	"confirmResetColors":             {"Restore the default %s?", "%sを既定に戻しますか？"},
+	"reset":                          {"Restored", "戻しました"},
+	"textContrast":                   {"Contrast of the figures on each fill", "塗りつぶし上の数字のコントラスト"},
+	"textContrastLow":                {"below 3:1 is hard to read", "3:1未満は読みにくくなります"},
+	"warnBelowDetail":                {"A gauge below this turns to the warning colour (1–100)", "残量がこれを下回ると警告色（1〜100）"},
+	"criticalBelowDetail":            {"Below this it turns critical; lower than the warning (1–100)", "これを下回ると危険色。警告より小さく（1〜100）"},
+	"chartTokensHelp":                {"Tokens used between one recorded sample and the next, counting input, output and cache reads and writes. Services that do not report tokens (such as Antigravity) have no chart here.", "記録と記録の間に使ったトークン数で、入力・出力・キャッシュの読み書きを含みます。トークン数を報告しないサービス（Antigravityなど）はここに表示されません。"},
+	"iconSize":                       {"Menu bar icon size", "メニューバーのアイコンの大きさ"},
+	"iconSizeSmall":                  {"Small", "小"},
+	"iconSizeStandard":               {"Standard", "標準"},
+	"iconSizeLarge":                  {"Large", "大"},
+	"iconSizeLarger":                 {"Larger", "特大"},
+	"cursorAPIKeySet":                {"An API key is set in the config file", "APIキーは設定ファイルで設定済みです"},
+	"cursorAPIKeyUnset":              {"No API key — the agent login credential is used", "APIキーなし（agent loginの認証を使用）"},
+	"cursorAPIKeyDetail":             {"Only needed where `agent login` cannot be used, such as a CLI inside WSL. Set sources.cursor.apiKey in the config file; it is never entered or shown here.", "WSL内のCLIなど `agent login` の認証を使えない場合だけ必要です。設定ファイルの sources.cursor.apiKey に記入してください（この画面では入力も表示もしません）。"},
+	"problem.required":               {"Enter at least one value", "値を1つ以上入力してください"},
+	"problem.color":                  {"Enter a color as #RRGGBB", "色は #RRGGBB の形式で入力してください"},
+	"problem.layout":                 {"Unknown layout", "不明な配置です"},
+	"problem.pathEmpty":              {"The profile directory cannot be empty", "プロファイルディレクトリは空にできません"},
+	"problem.abbreviation":           {"Use at most two characters", "2文字以内で入力してください"},
+	"problem.lastProfile":            {"At least one account is required", "アカウントは1つ以上必要です"},
+	"problem.lastSource":             {"The icon needs at least one service", "アイコンには1つ以上のサービスが必要です"},
+	"problem.lastWindow":             {"At least one period has to stay selected", "期間は1つ以上選んでおく必要があります"},
+	"problem.lastCollector":          {"At least one service has to stay enabled", "サービスは1つ以上有効にしておく必要があります"},
+
+	// The settings page's sidebar and panels.
+	"overviewSubtitle":            {"Where each account stands, and how it got there", "各アカウントの残量と、これまでの推移"},
+	"navServices":                 {"Services", "サービス"},
+	"navSettings":                 {"Settings", "設定"},
+	"navIcon":                     {"Icon", "アイコン"},
+	"navIconSubtitle":             {"What the menu bar icon draws, and in what order", "メニューバーのアイコンの表示内容と並び順"},
+	"navNotifications":            {"Notifications", "通知"},
+	"navNotificationsSubtitle":    {"When usagebat warns you", "usagebatが知らせるタイミング"},
+	"navHistory":                  {"History", "履歴"},
+	"navHistorySubtitle":          {"The usage record the charts are drawn from", "グラフのもとになる使用量の記録"},
+	"navAppearance":               {"Appearance", "外観"},
+	"navAppearanceSubtitle":       {"Colours of the icon and charts", "アイコンとグラフの配色"},
+	"navGeneral":                  {"General", "一般"},
+	"navGeneralSubtitle":          {"Language, startup, refreshing and updates", "言語・起動・更新間隔・アップデート"},
+	"serviceSubtitle.claude-code": {"Read from the Claude Code CLI's /usage", "Claude Code CLIの /usage から取得します"},
+	"serviceSubtitle.codex":       {"Read from the Codex CLI and its session logs", "Codex CLIとセッションログから取得します"},
+	"serviceSubtitle.cursor":      {"Read from your Cursor account", "Cursorのアカウントから取得します"},
+	"serviceSubtitle.antigravity": {"Read from the running Antigravity app", "起動中のAntigravityから取得します"},
+	"healthOff":                   {"Off", "オフ"},
+	"healthError":                 {"The last reading failed", "前回の取得に失敗しました"},
+	"healthOK":                    {"Working", "正常"},
+	"collectServiceDetail":        {"Off stops reading it entirely: no icon bar, alerts or history", "オフにすると取得自体を止めます（アイコン・通知・履歴の対象外）"},
+	"serviceOffDetail":            {"Not being read. Turn it on below to use it.", "現在は取得していません。下のスイッチで有効にできます。"},
+	"inTheIcon":                   {"In the icon", "アイコンでの表示"},
+	"periods":                     {"Periods", "表示する期間"},
+	"periodsShown":                {"Shown", "表示中"},
+	"detected":                    {"Found on this machine", "この端末で検出"},
+	"detectedDetail":              {"Click one to add it", "クリックで追加します"},
+	"remove":                      {"Remove…", "削除…"},
+	"moveEarlier":                 {"Move %s earlier", "%sを前へ"},
+	"moveLater":                   {"Move %s later", "%sを後ろへ"},
+	"connection":                  {"Connection", "接続"},
+	"iconShows":                   {"Shows", "表示内容"},
+	"serviceOrder":                {"Service order", "サービスの並び順"},
+	"serviceOrderNote":            {"The icon, the menu and the overview all follow this order.", "アイコン・メニュー・概要のすべてがこの順に並びます。"},
+	"orderShown":                  {"In the icon", "アイコンに表示中"},
+	"orderHidden":                 {"Not in the icon", "アイコンには非表示"},
+	"lightTheme":                  {"Light menu bar", "ライト"},
+	"darkTheme":                   {"Dark menu bar", "ダーク"},
+	"resetShort":                  {"Restore defaults", "既定に戻す"},
+	"limitAlertsTitle":            {"Low limits", "残量の通知"},
+	"bankedAlertsTitle":           {"Codex banked resets", "Codexのbanked reset"},
+	"testNotificationDetail":      {"Check that notifications reach you", "通知が届くか確認できます"},
+	"send":                        {"Send", "送信"},
+	"retentionDetail":             {"Older samples are deleted; the charts reach back this far at most.", "これより古い記録は削除され、グラフもここまでしか遡れません。"},
+	"clearHistoryDetail":          {"The charts start over", "グラフは最初からになります"},
+	"delete":                      {"Delete…", "削除…"},
+	"download":                    {"Download", "ダウンロード"},
+	"advanced":                    {"Config file", "設定ファイル"},
+	"configFile":                  {"Every setting, including the ones not on this page", "このページにない項目も含む、すべての設定"},
+	"open":                        {"Open", "開く"},
+	"refreshButton":               {"Refresh", "更新"},
+	"nothingCollected":            {"No service is being read yet.", "まだ取得しているサービスがありません。"},
+	"chartPeriods":                {"Periods", "期間"},
+	"rangeDetail":                 {"%d–%d", "%d〜%d"},
+	"unitSeconds":                 {"sec", "秒"},
+	"unitMinutes":                 {"min", "分"},
+	"unitHours":                   {"hours", "時間"},
+	"unitHoursBefore":             {"hours before", "時間前"},
+	"unitDays":                    {"days", "日"},
 }
 
 func (p Printer) T(key string) string {
@@ -311,7 +446,13 @@ func (p Printer) ChartTokensHover(t time.Time, tokens string) string {
 }
 
 // ChartHeatHover reads out the formatted percentage, or an empty cell.
-func (p Printer) ChartHeatHover(weekday string, hour int, percent string) string {
+func (p Printer) ChartHeatHover(weekday string, hour int, percent string, observed bool) string {
+	if !observed {
+		if p.Japanese() {
+			return fmt.Sprintf("%s %d時 · 記録なし", weekday, hour)
+		}
+		return fmt.Sprintf("%s %02d:00 · not recorded", weekday, hour)
+	}
 	if p.Japanese() {
 		if percent == "" {
 			return fmt.Sprintf("%s %d時 · なし", weekday, hour)
@@ -322,6 +463,17 @@ func (p Printer) ChartHeatHover(weekday string, hour int, percent string) string
 		return fmt.Sprintf("%s %02d:00 · none", weekday, hour)
 	}
 	return fmt.Sprintf("%s %02d:00 · %s used", weekday, hour, percent)
+}
+
+// Days names a number of days.
+func (p Printer) Days(n int) string {
+	if p.Japanese() {
+		return fmt.Sprintf("%d日", n)
+	}
+	if n == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", n)
 }
 
 // UpdateAvailable labels the row that opens a newer release.
@@ -358,4 +510,34 @@ func (p Printer) TranslateNote(note string) string {
 		note = strings.ReplaceAll(note, replacement.from, replacement.to)
 	}
 	return note
+}
+
+// Explain says why the settings page refused a change, in the reader's
+// language. Errors that are not a config.Problem are internal and keep their
+// English text.
+func (p Printer) Explain(err error) string {
+	if err == nil {
+		return ""
+	}
+	pr, ok := config.AsProblem(err)
+	if !ok {
+		return err.Error()
+	}
+	ja := p.Japanese()
+	switch pr.Code {
+	case config.ProblemRange:
+		if ja {
+			return fmt.Sprintf("%v〜%vの範囲で入力してください", pr.Args...)
+		}
+		return fmt.Sprintf("Enter a value from %v to %v", pr.Args...)
+	case config.ProblemThresholdOrder:
+		if ja {
+			return fmt.Sprintf("危険のしきい値（%v）は警告のしきい値（%v）より小さくしてください", pr.Args[1], pr.Args[0])
+		}
+		return fmt.Sprintf("The critical threshold (%v) has to be below the warning threshold (%v)", pr.Args[1], pr.Args[0])
+	}
+	if text := p.T("problem." + pr.Code); text != "problem."+pr.Code {
+		return text
+	}
+	return err.Error()
 }

@@ -192,17 +192,17 @@ func TestApplyPostsTheRowIdAndRedirects(t *testing.T) {
 	}
 }
 
-// Charts and settings keep separate containers so CSS can give charts the
-// full width and lay settings out as responsive cards below.
+// The overview and each settings panel are separate tab panels beside one
+// sidebar, and the charts flow as a grid in the overview.
 func TestPageSplitsChartsFromSettings(t *testing.T) {
 	s, raw, client := testServer(t)
 	client.Get(raw)
 	page := get(t, client, "http://"+s.Addr()+"/")
 
 	for _, want := range []string{
-		`class="col main"`, `class="tabbar"`, `class="settings-grid"`, `class="rows grid"`,
-		`data-tab-panel="overview"`, `max-width: 72rem`,
-		`columns: 18rem`, `break-inside: avoid`, `data-hover="`,
+		`class="sidebar"`, `role="tablist" aria-orientation="vertical"`,
+		`data-tab-panel="overview"`, `id="charts"`, `<div class="charts">`,
+		`grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr))`, `data-hover="`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %s", want)
@@ -239,7 +239,7 @@ func TestPageRendersEditableInputsAndSelects(t *testing.T) {
 		}}}}
 	}}
 	recorder := httptest.NewRecorder()
-	s.renderPage(recorder)
+	s.renderPage(recorder, s.Render)
 	body := recorder.Body.String()
 	for _, want := range []string{
 		`name="value" type="number" value="90"`, `min="5"`, `max="3600"`, `placeholder="60"`,
@@ -440,4 +440,123 @@ func get(t *testing.T, client *http.Client, target string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+// After a change the script asks for the light page and keeps the charts it
+// already has, so a checkbox does not re-read the history file.
+func TestLightRequestsUseTheLightRenderer(t *testing.T) {
+	s := &Server{
+		Render:      func() Page { return Page{Title: "full"} },
+		RenderLight: func() Page { return Page{Title: "light", ChartsDeferred: true} },
+	}
+	t.Cleanup(func() { s.Close() })
+	raw, err := s.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: &cookieJar{}}
+	if _, err := client.Get(raw); err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + s.Addr()
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/", nil)
+	req.Header.Set("X-Partial", "light")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "<title>light</title>") || !strings.Contains(string(body), `id="charts" data-keep`) {
+		t.Fatalf("light request did not get the light page:\n%s", body)
+	}
+
+	resp, err = client.Get(base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "<title>full</title>") {
+		t.Fatalf("an ordinary request did not get the full page")
+	}
+}
+
+// Rows say what happened, ask before destroying anything, and show the ones
+// that cannot be used as such rather than accepting a click and ignoring it.
+func TestRowsCarryTheirBehaviour(t *testing.T) {
+	s := &Server{Render: func() Page {
+		return Page{Lang: "ja", Sections: []Section{{Aside: true, Rows: []Row{
+			{ID: "refresh", Label: "Refresh", Kind: KindAction, Done: "Refreshed", Heavy: true},
+			{ID: "remove", Label: "Remove", Kind: KindAction, Confirm: "Really?"},
+			{ID: "last", Label: "Last one", Kind: KindToggle, Checked: true, Disabled: true, Detail: "Needed"},
+		}}}}
+	}}
+	recorder := httptest.NewRecorder()
+	s.renderPage(recorder, s.Render)
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`<html lang="ja">`, `data-done="Refreshed"`, `data-full`, `data-confirm="Really?"`,
+		`class="row disabled"`, `aria-describedby="note-last"`, `id="note-last"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+}
+
+// A segmented, chip or button row is one form whose buttons each post their
+// own id, and say which is current, which cannot be used and which destroy.
+func TestButtonRowsPostTheirOwnIDs(t *testing.T) {
+	s := &Server{Render: func() Page {
+		return Page{Sections: []Section{{Aside: true, CategoryID: "icon", Rows: []Row{
+			{Kind: KindSegment, Label: "Mode", Options: []Option{
+				{Value: "mode:both", Label: "Both", Checked: true}, {Value: "mode:battery", Label: "Battery"}}},
+			{Kind: KindChips, Label: "Periods", Options: []Option{
+				{Value: "limit:codex:5h", Label: "5h", Checked: true, Disabled: true}}},
+			{Kind: KindButtons, Label: "Codex", Options: []Option{
+				{Value: "service:move:codex:up", Label: "↑", AriaLabel: "Move Codex earlier"},
+				{Value: "profile:remove:0", Label: "Remove", Danger: true, Confirm: "Sure?"}}},
+		}}}}
+	}}
+	recorder := httptest.NewRecorder()
+	s.renderPage(recorder, s.Render)
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`class="segmented" role="radiogroup" aria-label="Mode"`,
+		`role="radio" aria-checked="true" name="id" value="mode:both"`,
+		`role="checkbox" aria-checked="true" name="id" value="limit:codex:5h" disabled`,
+		`aria-label="Move Codex earlier"`,
+		`class="btn danger" name="id" value="profile:remove:0" data-confirm="Sure?"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+}
+
+// An overview tile carries its headline, a meter per period with its level
+// in words, and the service's colour for each theme.
+func TestTilesDrawTheirMeters(t *testing.T) {
+	s := &Server{Render: func() Page {
+		return Page{Sections: []Section{{Grid: true, Rows: []Row{{
+			Kind: KindTile, Label: "Work", Value: "Codex", Big: "12%",
+			AccentLight: "#1F6FEB", AccentDark: "#58A6FF",
+			Meters: []Meter{{Label: "5h", Percent: 12, Known: true, Text: "12%", Level: "critical", LevelText: "Critical"}},
+		}}}}}
+	}}
+	recorder := httptest.NewRecorder()
+	s.renderPage(recorder, s.Render)
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`<span class="tile-big">12%</span>`, `<small>Codex</small>`,
+		`--svc-l: #1F6FEB; --svc-d: #58A6FF`,
+		`role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12"`,
+		`class="meter-fill critical" style="width: 12.0%"`, `<span class="meter-level">Critical</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
 }

@@ -105,6 +105,35 @@ func NewAt(path string, opts Options) *Recorder {
 // Path is where samples are stored, empty when recording is disabled.
 func (r *Recorder) Path() string { return r.path }
 
+// Size is how many bytes the history file holds, zero when there is none.
+func (r *Recorder) Size() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.path == "" {
+		return 0
+	}
+	fi, err := os.Stat(r.path)
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// Clear deletes every recorded sample. Recording carries on from the next
+// observation.
+func (r *Recorder) Clear() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.path == "" {
+		return nil
+	}
+	if err := os.Remove(r.path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	r.lastSample = time.Time{}
+	return nil
+}
+
 // Observe records a snapshot, unless one was recorded too recently. It reports
 // whether anything was written so callers can tell a skipped sample from a
 // failure.

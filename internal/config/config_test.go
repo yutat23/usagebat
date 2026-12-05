@@ -140,8 +140,9 @@ func TestToggleDisplaySourcePersistsAndKeepsOne(t *testing.T) {
 	if err := c.ToggleDisplaySource(model.SourceAntigravity); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ToggleDisplaySource(model.SourceCodex); err != nil {
-		t.Fatal(err)
+	// Refused, and said so: the page reports it rather than claiming a save.
+	if p, ok := AsProblem(c.ToggleDisplaySource(model.SourceCodex)); !ok || p.Code != ProblemLastSource {
+		t.Fatalf("removing the last source: want ProblemLastSource, got %v", p)
 	}
 	if got := c.EnabledDisplaySources(); len(got) != 1 || got[0] != model.SourceCodex {
 		t.Fatalf("last source should stay selected, got %v", got)
@@ -328,10 +329,7 @@ func TestCodexProfilesCanBeEditedButNotAllRemoved(t *testing.T) {
 	if err := c.SetEditableSetting("codex.profiles.0.short", "WK"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddCodexProfile(); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetEditableSetting("codex.profiles.1.path", "/tmp/personal-codex"); err != nil {
+	if err := c.AddCodexProfile("/tmp/personal-codex"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.MoveCodexProfile(1, -1); err != nil {
@@ -350,6 +348,42 @@ func TestCodexProfilesCanBeEditedButNotAllRemoved(t *testing.T) {
 	}
 	if err := c.RemoveCodexProfile(0); err == nil {
 		t.Fatal("removed the final Codex profile")
+	}
+}
+
+// An account is added by naming its directory, once.
+func TestAddingAProfileNeedsANewPath(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for _, tc := range []struct {
+		path, code string
+	}{{"  ", ProblemPathEmpty}, {"auto", ProblemDuplicateProfile}, {"", ProblemPathEmpty}} {
+		if p, ok := AsProblem(c.AddCodexProfile(tc.path)); !ok || p.Code != tc.code {
+			t.Errorf("adding %q: got %v, want %s", tc.path, p, tc.code)
+		}
+	}
+	if err := c.AddCodexProfile("~/.codex-work/"); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := AsProblem(c.AddCodexProfile("~/.codex-work")); !ok || p.Code != ProblemDuplicateProfile {
+		t.Errorf("adding the same directory twice: got %v", p)
+	}
+}
+
+// The page may say whether a Cursor key is configured, never set one: a token
+// belongs in the config file, not in a field on a local web server.
+func TestCursorKeyIsNotEditable(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	if c.EditableSettings().CursorAPIKeySet {
+		t.Fatal("a fresh config claims a key")
+	}
+	if err := c.SetEditableSetting("cursor.apiKey", "key_123"); err == nil {
+		t.Fatal("the key was accepted as an editable setting")
+	}
+	c.Sources.Cursor.APIKey = "key_123"
+	if !c.EditableSettings().CursorAPIKeySet {
+		t.Fatal("a configured key is not reported")
 	}
 }
 
@@ -373,10 +407,7 @@ func TestClaudeProfilesCanBeEditedReorderedAndRetainOne(t *testing.T) {
 	if err := c.SetEditableSetting("claude.profiles.0.short", "CW"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddClaudeProfile(); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetEditableSetting("claude.profiles.1.path", "~/.claude-personal"); err != nil {
+	if err := c.AddClaudeProfile("~/.claude-personal"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.MoveClaudeProfile(1, -1); err != nil {
@@ -415,4 +446,106 @@ func sameInts(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+// A critical threshold at or above the warning one would leave no room for
+// the warning colour, whichever of the two was edited.
+func TestColorThresholdsKeepTheirOrder(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for key, value := range map[string]string{"colors.criticalBelow": "50", "colors.warnBelow": "20"} {
+		if p, ok := AsProblem(c.SetEditableSetting(key, value)); !ok || p.Code != ProblemThresholdOrder {
+			t.Errorf("%s = %s: want ProblemThresholdOrder, got %v", key, value, p)
+		}
+	}
+	if err := c.SetEditableSetting("colors.criticalBelow", "30"); err != nil {
+		t.Fatal(err)
+	}
+	if c.Colors.WarnBelow != 50 || c.Colors.CriticalBelow != 30 {
+		t.Fatalf("thresholds = %v / %v", c.Colors.WarnBelow, c.Colors.CriticalBelow)
+	}
+}
+
+// The order the user picks is the order everywhere, and a config that names
+// a service twice or not at all is repaired rather than trusted.
+func TestServiceOrderMovesAndRepairs(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	if err := c.MoveService(model.SourceAntigravity, -1); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{model.SourceClaudeCode, model.SourceCodex, model.SourceAntigravity, model.SourceCursor}
+	if got := c.Services(); !sameStrings(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if got := c.EnabledDisplaySources(); !sameStrings(got, want) {
+		t.Fatalf("icon order = %v, want it to follow the service order", got)
+	}
+	if err := c.MoveService(model.SourceClaudeCode, -1); err == nil {
+		t.Fatal("moving the first service earlier should be refused")
+	}
+	if got := normaliseOrder([]string{"codex", "codex", "nope"}); !sameStrings(got,
+		[]string{model.SourceCodex, model.SourceClaudeCode, model.SourceCursor, model.SourceAntigravity}) {
+		t.Fatalf("repaired order = %v", got)
+	}
+}
+
+func TestCollectingKeepsOneService(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	for _, id := range []string{model.SourceClaudeCode, model.SourceCodex, model.SourceCursor} {
+		if err := c.ToggleCollecting(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, ok := AsProblem(c.ToggleCollecting(model.SourceAntigravity)); !ok || p.Code != ProblemLastCollector {
+		t.Fatalf("turning off the last service: got %v", p)
+	}
+	if !c.Collecting(model.SourceAntigravity) || c.Collecting(model.SourceCodex) {
+		t.Fatal("collection flags are wrong")
+	}
+}
+
+// Switching off the services the icon draws hands it to one still being read,
+// rather than leaving it blank.
+func TestCollectingNeverBlanksTheIcon(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	c.DisplaySources = []string{model.SourceCodex}
+	if err := c.ToggleCollecting(model.SourceCodex); err != nil {
+		t.Fatal(err)
+	}
+	first := c.Services()[0]
+	got := c.EnabledDisplaySources()
+	if len(got) != 2 || got[0] != first || got[1] != model.SourceCodex {
+		t.Fatalf("display sources = %v, want %s then codex", got, first)
+	}
+	// Codex is not read, so it does not count as the icon's other service.
+	if p, ok := AsProblem(c.ToggleDisplaySource(first)); !ok || p.Code != ProblemLastSource {
+		t.Fatalf("hiding the only service read: got %v", p)
+	}
+}
+
+// Accounts can be drawn one by one; picking all of them again goes back to
+// selecting the service, so an account added later is drawn as well.
+func TestDisplayAccountsCollapseToTheService(t *testing.T) {
+	c := Default()
+	c.path = filepath.Join(t.TempDir(), "config.json")
+	accounts := []string{"codex:a", "codex:b"}
+	if err := c.ToggleDisplayAccount("codex:b", accounts); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.DisplayedAccounts(model.SourceCodex, accounts); !got["codex:a"] || got["codex:b"] {
+		t.Fatalf("after hiding b: %v", got)
+	}
+	if err := c.ToggleDisplayAccount("codex:b", accounts); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, id := range c.EnabledDisplaySources() {
+		found = found || id == model.SourceCodex
+	}
+	if !found {
+		t.Fatalf("every account on should select the service again, got %v", c.EnabledDisplaySources())
+	}
 }

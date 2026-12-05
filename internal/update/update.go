@@ -39,6 +39,39 @@ type Checker struct {
 	// GitHub is not worth a request every refresh.
 	lastAttempt time.Time
 	latest      *Release
+	// checking, lastChecked and lastErr are what the settings page reports:
+	// whether a request is in flight, when one last succeeded, and why the
+	// most recent one failed.
+	checking    bool
+	lastChecked time.Time
+	lastErr     error
+}
+
+// Status is the checker's state for display.
+type Status struct {
+	Checking    bool
+	LastChecked time.Time
+	Err         error
+}
+
+// Status reports whether a check is running, when one last succeeded, and the
+// most recent failure, cleared by the next success.
+func (c *Checker) Status() Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return Status{Checking: c.checking, LastChecked: c.lastChecked, Err: c.lastErr}
+}
+
+// BeginNow claims a check regardless of the interval, unless one is already
+// running: somebody asked for it.
+func (c *Checker) BeginNow(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.checking {
+		return false
+	}
+	c.lastAttempt = now
+	return true
 }
 
 func New() *Checker {
@@ -79,7 +112,18 @@ func (c *Checker) Latest() *Release {
 // or a pseudo-version from an untagged `go install` — never reports an update:
 // there is nothing meaningful to compare against.
 func (c *Checker) Check(ctx context.Context, current string) (*Release, error) {
+	c.mu.Lock()
+	c.checking = true
+	c.mu.Unlock()
 	release, err := c.fetch(ctx)
+	c.mu.Lock()
+	c.checking = false
+	if err != nil {
+		c.lastErr = err
+	} else {
+		c.lastErr, c.lastChecked = nil, time.Now()
+	}
+	c.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}

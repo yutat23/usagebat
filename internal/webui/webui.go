@@ -43,12 +43,56 @@ const (
 	KindInput
 	// KindSelect chooses one value from a compact list.
 	KindSelect
+	// KindColor edits a #RRGGBB colour with a picker and its hex value.
+	KindColor
+	// KindStatus is a reading rather than a setting: a service's state, with
+	// Warn set when something needs the user's attention.
+	KindStatus
+	// KindPreview is a rendered image: Image is its data: URL, Label its
+	// description and Group the theme ("light" or "dark") it is shown on.
+	KindPreview
+	// KindSegment picks one of its Options, drawn as a segmented control.
+	// Each option's Value is the row id it posts; Checked marks the current.
+	KindSegment
+	// KindChips switches each of its Options on or off independently.
+	KindChips
+	// KindButtons is a set of actions side by side; each option's Value is
+	// the id it posts.
+	KindButtons
+	// KindTile is one account's reading on the overview: Big is the headline
+	// figure, Meters its periods, Lines anything else worth saying.
+	KindTile
 )
 
-// Option is one choice in a KindSelect row.
+// Option is one choice in a KindSelect row, or one button of a segmented,
+// chip or button row.
 type Option struct {
 	Value string
 	Label string
+	// The rest apply to buttons: whether this one is the current choice,
+	// whether it can be used, what to ask before posting it, what to say
+	// afterwards, and whether it is destructive.
+	Checked  bool
+	Disabled bool
+	Confirm  string
+	Done     string
+	Danger   bool
+	// AriaLabel names an option whose label is only a symbol, such as ↑.
+	AriaLabel string
+}
+
+// Meter is one period on an overview tile.
+type Meter struct {
+	Label string
+	// Percent is what is left, 0–100; Known is false when nothing is.
+	Percent float64
+	Known   bool
+	Text    string
+	// Level is good, warn, critical or unknown: the same bands the battery
+	// uses, carried in words as well as colour.
+	Level     string
+	LevelText string
+	Note      string
 }
 
 // Row is one setting.
@@ -82,6 +126,38 @@ type Row struct {
 	Placeholder string
 	SubmitLabel string
 	Options     []Option
+	// Done is what the page says once the row has been applied. Empty means
+	// the page's generic "saved".
+	Done string
+	// Confirm asks before applying the row, for actions that cannot be undone.
+	Confirm string
+	// Heavy rows change what the charts show, so the page redraws them after
+	// applying the row instead of keeping the ones it has.
+	Heavy bool
+	// Disabled shows the row without letting it be used; Detail should say why.
+	Disabled bool
+	// Warn marks a KindStatus row that needs attention.
+	Warn bool
+	// Lines are a KindStatus row's readings, one per line, under its label.
+	Lines []string
+	// Image is a KindPreview row's picture. It must come from the renderer:
+	// as a template.URL it is trusted and not filtered.
+	Image template.URL
+	// Button puts the row's action on a button at its right, with Label and
+	// Detail beside it, instead of making the whole row the action. On an
+	// input row it means the value is only sent when the button is pressed.
+	Button string
+	// Danger marks an action that removes something.
+	Danger bool
+	// Unit follows a number field: "seconds".
+	Unit string
+	// Big, Meters and Accent describe a KindTile.
+	Big    string
+	Meters []Meter
+	// AccentLight and AccentDark are the service's colour in each theme, as
+	// #RRGGBB from the user's palette.
+	AccentLight string
+	AccentDark  string
 }
 
 // Section is a titled block of rows.
@@ -93,21 +169,93 @@ type Section struct {
 	// Category groups settings into one navigable panel.
 	CategoryID    string
 	CategoryTitle string
+	// Note explains the section under its title.
+	Note string
+	// Tools sit at the right of the section's title: a refresh button, or
+	// the controls that choose what the charts below show.
+	Tools []Row
+	// Half lets the section share a line with the next half section, for
+	// pairs such as the light and dark palettes.
+	Half bool
 	// Grid flows the rows as tiles rather than a list, which is what lets
 	// several charts share a row instead of each taking the full width.
 	Grid bool
 }
 
+// NavItem is one entry in the sidebar.
+type NavItem struct {
+	ID    string
+	Title string
+	// Group heads a run of entries; an entry repeating the previous entry's
+	// group starts no new heading.
+	Group    string
+	Subtitle string
+	// Dot is a state shown beside the entry: ok, warn, off, or empty for
+	// none. DotLabel says it in words for anyone who cannot see the colour.
+	Dot      string
+	DotLabel string
+}
+
+// NavGroup is a headed run of sidebar entries.
+type NavGroup struct {
+	Title string
+	Items []NavItem
+}
+
+// NavGroups splits the sidebar at each change of group.
+func (p Page) NavGroups() []NavGroup {
+	nav := p.Nav
+	if len(nav) == 0 {
+		// A page built without a sidebar still gets one: the overview, then
+		// each settings panel in the order it was built.
+		nav = []NavItem{{ID: "overview", Title: p.OverviewLabel}}
+		for _, group := range p.SettingsGroups() {
+			nav = append(nav, NavItem{ID: group.ID, Title: group.Title})
+		}
+	}
+	var out []NavGroup
+	for i, item := range nav {
+		if i > 0 && item.Group == nav[i-1].Group {
+			out[len(out)-1].Items = append(out[len(out)-1].Items, item)
+			continue
+		}
+		out = append(out, NavGroup{Title: item.Group, Items: []NavItem{item}})
+	}
+	return out
+}
+
+// OverviewItem is the sidebar entry of the overview panel.
+func (p Page) OverviewItem() NavItem {
+	for _, item := range p.Nav {
+		if item.ID == "overview" {
+			return item
+		}
+	}
+	return NavItem{ID: "overview", Title: p.OverviewLabel}
+}
+
 // Page is the screen. Overview charts and categorized settings are separate
 // tabs on the same local page.
 type Page struct {
+	// Nav lists the panels in sidebar order. The overview comes first and
+	// holds the sections that are not Aside; the rest are settings panels
+	// keyed by their sections' CategoryID.
+	Nav            []NavItem
 	Title          string
 	Version        string
 	OverviewLabel  string
 	SettingsLabel  string
 	SavedLabel     string
 	SaveErrorLabel string
-	Sections       []Section
+	// SessionEndedLabel explains a page whose server has gone away.
+	SessionEndedLabel string
+	// Lang is the page's language, for the html element.
+	Lang     string
+	Sections []Section
+	// ChartsDeferred marks a page rendered without its charts. The script asks
+	// for one after every change and keeps the charts it already has, which is
+	// what keeps a checkbox from re-reading the history file.
+	ChartsDeferred bool
 	// Footer is a closing line, typically the project link.
 	Footer     string
 	FooterHref string
@@ -117,10 +265,11 @@ type Page struct {
 	Mascot template.HTML
 }
 
-// SettingsGroup is one tab of related settings sections.
+// SettingsGroup is one panel of related settings sections.
 type SettingsGroup struct {
 	ID       string
 	Title    string
+	Subtitle string
 	Sections []Section
 }
 
@@ -150,14 +299,19 @@ func (p Page) SettingsGroups() []SettingsGroup {
 		}
 		groups[index].Sections = append(groups[index].Sections, section)
 	}
-	// Keep the main navigation stable even if page construction order changes.
+	// The sidebar decides the order, so the panels follow it whatever order
+	// the sections were built in.
 	var ordered []SettingsGroup
 	used := map[string]bool{}
-	for _, id := range []string{"general", "accounts", "alerts-data", "appearance"} {
+	for _, item := range p.Nav {
 		for _, group := range groups {
-			if group.ID == id {
+			if group.ID == item.ID {
+				if group.Title == "" {
+					group.Title = item.Title
+				}
+				group.Subtitle = item.Subtitle
 				ordered = append(ordered, group)
-				used[id] = true
+				used[item.ID] = true
 			}
 		}
 	}
@@ -184,6 +338,9 @@ type Server struct {
 	// Render produces the page. It runs per request, so the screen can never
 	// show a value the config no longer holds.
 	Render func() Page
+	// RenderLight produces the page without the expensive parts (the charts).
+	// The script asks for it after a change; nil falls back to Render.
+	RenderLight func() Page
 	// Activate applies the row the user clicked and returns once the change is
 	// saved, so the redirect that follows renders the new state.
 	Activate func(id, value string) error
@@ -383,7 +540,11 @@ func (s *Server) handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		s.renderPage(w)
+		render := s.Render
+		if r.Header.Get("X-Partial") == "light" && s.RenderLight != nil {
+			render = s.RenderLight
+		}
+		s.renderPage(w, render)
 	})
 	mux.HandleFunc("/app.js", func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorize(w, r) {

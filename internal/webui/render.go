@@ -27,10 +27,13 @@ func Mascot(label string) template.HTML {
 	return template.HTML(`<span class="only-light">` + light + `</span><span class="only-dark">` + dark + `</span>`)
 }
 
-func (s *Server) renderPage(w http.ResponseWriter) {
+func (s *Server) renderPage(w http.ResponseWriter, render func() Page) {
 	page := Page{}
-	if s.Render != nil {
-		page = s.Render()
+	if render != nil {
+		page = render()
+	}
+	if page.Lang == "" {
+		page.Lang = "en"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// The page is built from local state and never embeds anything remote. The

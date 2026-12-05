@@ -137,10 +137,10 @@ func TestChartsSurviveTooLittleData(t *testing.T) {
 func TestActivityChartDistinguishesUnusedHours(t *testing.T) {
 	o := testChartOptions(true)
 	_, grid, _ := o.surface()
-	if got := o.Palette.heatInk(60, 60, grid); got == grid {
+	if got := heatInk(60, 60, grid, o.accent()); got == grid {
 		t.Error("the peak bucket is indistinguishable from an unused one")
 	}
-	if got := o.Palette.heatInk(0, 60, grid); got != grid {
+	if got := heatInk(0, 60, grid, o.accent()); got != grid {
 		t.Error("an unused hour must keep the grid colour")
 	}
 }
@@ -223,7 +223,8 @@ func TestUsageHoverUsesBarPositions(t *testing.T) {
 	chart := UsageChart(points, o)
 	for i, want := range []string{"00:00 · 50", "00:01 · 900", "01:00 · 90"} {
 		got := chart.Hover.Pts[i]
-		x := chart.Hover.Plot[0] + (float64(i)+0.5)*chart.Hover.Plot[2]/3
+		// Columns stand at their time, not at evenly spaced slots.
+		x := chart.Hover.Plot[0] + points[i].At.Sub(start).Seconds()/time.Hour.Seconds()*chart.Hover.Plot[2]
 		if got.X != hoverCoord(x) || got.Label != want {
 			t.Errorf("bar %d hover = %+v, want x=%.2f and %q", i, got, x, want)
 		}
@@ -273,6 +274,63 @@ func TestRemainingInkFollowsTheBatteryThresholds(t *testing.T) {
 	}
 	if p.remainingInk(5) != p.Critical {
 		t.Error("below the critical threshold should read as critical")
+	}
+}
+
+// The battery turns amber below the threshold, not at it; the chart has to
+// agree, or the two disagree about the same reading.
+func TestRemainingInkMatchesTheBatteryAtTheThreshold(t *testing.T) {
+	p := PaletteFrom(config.Default().Colors, false)
+	if p.remainingInk(p.WarnBelow) != p.Good || p.remainingInk(p.CriticalBelow) != p.Warn {
+		t.Error("a reading exactly at a threshold should keep the colour above it")
+	}
+}
+
+// A night without samples is a gap in the line, not a straight segment across.
+func TestRemainingLineBreaksAtGaps(t *testing.T) {
+	o := testChartOptions(false)
+	o.Gap = 30 * time.Minute
+	start := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	points := []history.Point{
+		{At: start, Value: 90}, {At: start.Add(10 * time.Minute), Value: 85},
+		{At: start.Add(8 * time.Hour), Value: 80}, {At: start.Add(8*time.Hour + 10*time.Minute), Value: 75},
+	}
+	if got := strings.Count(RemainingChart(points, o).SVG, "<polyline"); got != 2 {
+		t.Errorf("polylines = %d, want 2 either side of the gap", got)
+	}
+	o.Gap = 0
+	if got := strings.Count(RemainingChart(points, o).SVG, "<polyline"); got != 1 {
+		t.Errorf("polylines without a gap limit = %d, want 1", got)
+	}
+}
+
+// Columns and heat cells take the colour of their service.
+func TestChartsUseTheServiceColour(t *testing.T) {
+	o := testChartOptions(false)
+	o.Service = "codex"
+	start := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	chart := UsageChart([]history.Point{{At: start, Value: 5}, {At: start.Add(time.Hour), Value: 9}}, o)
+	if !strings.Contains(chart.SVG, hex(o.Palette.Codex)) {
+		t.Error("Codex columns are not in the Codex colour")
+	}
+	o.Service = "cursor"
+	var heat history.Heatmap
+	heat[1][9] = 4
+	if chart := ActivityChart(heat, o); !strings.Contains(chart.SVG, hex(o.Palette.Cursor)) {
+		t.Error("the Cursor heatmap is not in the Cursor colour")
+	}
+}
+
+// An hour nothing was recorded for is drawn hollow, unlike an hour recorded
+// without use.
+func TestActivityChartMarksUnobservedHours(t *testing.T) {
+	o := testChartOptions(false)
+	var heat, observed history.Heatmap
+	observed[1][9] = 3
+	o.Observed = &observed
+	chart := ActivityChart(heat, o)
+	if got := strings.Count(chart.SVG, `fill="none"`); got != 7*24-1 {
+		t.Errorf("hollow cells = %d, want %d", got, 7*24-1)
 	}
 }
 

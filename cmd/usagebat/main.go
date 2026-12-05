@@ -58,7 +58,8 @@ type app struct {
 	// notificationsUnavailable suppresses repeated attempts during a standalone
 	// macOS launch. Such binaries have no application bundle identity, and
 	// UserNotifications raises an Objective-C exception if called directly.
-	notificationsUnavailable bool
+	// It is read by the settings page as well, so it is atomic.
+	notificationsUnavailable atomic.Bool
 
 	// settings serves the browser settings screen. It only listens while the
 	// screen is in use.
@@ -81,6 +82,13 @@ type app struct {
 
 	refresh chan struct{}
 	snap    atomic.Pointer[model.Snapshot]
+	// available records which services were found on this machine, for the
+	// settings page to explain a service that is on but absent.
+	available atomic.Pointer[map[string]bool]
+	// collections counts finished collections. snap also changes when a slow
+	// collection shows its partial results, so a caller waiting for a refresh
+	// to complete watches this instead.
+	collections atomic.Uint64
 }
 
 func main() {
@@ -147,6 +155,7 @@ func main() {
 	}
 	// Wired after construction: both callbacks need the app itself.
 	a.settings.Render = a.settingsPage
+	a.settings.RenderLight = a.settingsPageLight
 	a.settings.Activate = a.applySetting
 	a.rebuild()
 
@@ -180,10 +189,7 @@ func shouldDetach(foreground, oneShot, interactive bool) bool {
 // screenshotted, and so users can see what the app is reading.
 func (a *app) dumpOnce(path string) error {
 	now := time.Now()
-	snap := &model.Snapshot{UpdatedAt: now}
-	for _, p := range a.providers {
-		snap.Sources = append(snap.Sources, p.Collect(now))
-	}
+	snap := &model.Snapshot{UpdatedAt: now, Sources: collectSources(a.providers, now, nil, nil)}
 	snap.AggregateSources(model.AllWindows, a.cfg.EnabledDisplaySources())
 
 	p := i18n.New(a.cfg.LanguageSetting())
@@ -231,30 +237,54 @@ func (a *app) notifyOnce() error {
 	return nil
 }
 
-// rebuild recreates everything derived from the config.
+// rebuild recreates everything derived from the config. Providers are built
+// in the user's service order, which is what puts the menu in that order.
 func (a *app) rebuild() {
 	a.providers = nil
-	if a.cfg.Sources.ClaudeCode.Enabled && claudecode.Available(&a.cfg.Sources.ClaudeCode) {
-		for _, p := range claudecode.Providers(&a.cfg.Sources.ClaudeCode) {
-			a.providers = append(a.providers, p)
+	available := map[string]bool{}
+	for _, family := range a.cfg.Services() {
+		collect := a.cfg.Collecting(family)
+		switch family {
+		case model.SourceClaudeCode:
+			available[family] = claudecode.Available(&a.cfg.Sources.ClaudeCode)
+			if collect && available[family] {
+				for _, p := range claudecode.Providers(&a.cfg.Sources.ClaudeCode) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceCodex:
+			available[family] = codex.Available(&a.cfg.Sources.Codex)
+			if collect && available[family] {
+				// One provider per Codex home: separate homes are separate accounts.
+				for _, p := range codex.Providers(&a.cfg.Sources.Codex) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceCursor:
+			available[family] = cursor.Available(&a.cfg.Sources.Cursor)
+			if collect && available[family] {
+				for _, p := range cursor.Providers(&a.cfg.Sources.Cursor) {
+					a.providers = append(a.providers, p)
+				}
+			}
+		case model.SourceAntigravity:
+			p := antigravity.Detect()
+			available[family] = p != nil
+			if collect && p != nil {
+				a.providers = append(a.providers, p)
+			}
 		}
 	}
-	if a.cfg.Sources.Codex.Enabled && codex.Available(&a.cfg.Sources.Codex) {
-		// One provider per Codex home: separate homes are separate accounts.
-		for _, p := range codex.Providers(&a.cfg.Sources.Codex) {
-			a.providers = append(a.providers, p)
-		}
+	a.available.Store(&available)
+}
+
+// isAvailable reports whether a service's CLI or sign-in was found the last
+// time the providers were built, whether or not it is being read.
+func (a *app) isAvailable(family string) bool {
+	if m := a.available.Load(); m != nil {
+		return (*m)[family]
 	}
-	if a.cfg.Sources.Cursor.Enabled && cursor.Available(&a.cfg.Sources.Cursor) {
-		for _, p := range cursor.Providers(&a.cfg.Sources.Cursor) {
-			a.providers = append(a.providers, p)
-		}
-	}
-	if a.cfg.Sources.Antigravity.Enabled {
-		if p := antigravity.Detect(); p != nil {
-			a.providers = append(a.providers, p)
-		}
-	}
+	return false
 }
 
 // currentConfig returns the live config pointer. Its own methods are
@@ -264,17 +294,6 @@ func (a *app) currentConfig() *config.Config {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.cfg
-}
-
-// mutateConfig applies a change to the live config under the app lock, so a
-// concurrent reload cannot swap the config out from under the click handler and
-// have it persist the pre-reload contents.
-func (a *app) mutateConfig(change func(*config.Config) error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := change(a.cfg); err != nil {
-		log.Printf("save config: %v", err)
-	}
 }
 
 func (a *app) onReady() {
@@ -315,8 +334,10 @@ func (a *app) requestRefresh() {
 // update collects from every provider and pushes fresh artwork and menu.
 func (a *app) update() {
 	// Providers keep unsynchronised incremental-read state and are only ever
-	// touched here, so taking them under the lock and collecting outside it is
-	// safe — and it keeps the lock off the subprocesses providers may run.
+	// touched from here (collectSources gives each one a goroutine of its own
+	// and waits for all of them), so taking them under the lock and collecting
+	// outside it is safe — and it keeps the lock off the subprocesses providers
+	// may run.
 	a.mu.Lock()
 	a.reloadConfigIfChanged()
 	cfg, providers := a.cfg, a.providers
@@ -335,26 +356,27 @@ func (a *app) update() {
 	}
 
 	now := time.Now()
-	snap := &model.Snapshot{UpdatedAt: now}
-	for _, p := range providers {
-		snap.Sources = append(snap.Sources, p.Collect(now))
-	}
-	snap.AggregateSources(model.AllWindows, cfg.EnabledDisplaySources())
-	a.snap.Store(snap)
 	p := i18n.New(cfg.LanguageSetting())
+	// A slow provider (agy takes seconds) must not hold back the figures the
+	// others have already returned. Only the finished snapshot is recorded and
+	// notified on; the partial ones are just drawn.
+	sources := collectSources(providers, now, sourcesByID(a.snap.Load()),
+		func(partial []model.SourceStatus) {
+			a.show(cfg, &model.Snapshot{UpdatedAt: now, Sources: partial}, now, p)
+		})
+	snap := &model.Snapshot{UpdatedAt: now, Sources: sources}
+	a.show(cfg, snap, now, p)
+	a.collections.Add(1)
 
 	a.recordHistory(cfg, snap, now)
 	a.startUpdateCheck(cfg, now)
 
-	a.backend.SetIcon(a.renderIcon(cfg, snap))
-	a.backend.SetTooltip(tooltip(snap, now, p))
-	a.backend.SetMenu(buildMenu(cfg, snap, now, p))
-	if a.notifier == nil || a.notificationsUnavailable {
+	if a.notifier == nil || a.notificationsUnavailable.Load() {
 		return
 	}
 	events := a.notifier.Due(snap, cfg.BankedResetNotifications(), p, now)
 	events = append(events, a.notifier.DueLimits(
-		watchedGauges(cfg, snap, p), cfg.LimitThresholdSettings(), p, now)...)
+		watchedGauges(a.iconCells(cfg, snap)), cfg.LimitThresholdSettings(), p, now)...)
 	a.deliver(events, now)
 }
 
@@ -366,7 +388,7 @@ func (a *app) deliver(events []notifyengine.Event, now time.Time) {
 		if err := a.backend.Notify(tray.Notification{Title: event.Title, Body: event.Body}); err != nil {
 			log.Printf("notification: %v", err)
 			if errors.Is(err, tray.ErrNotificationsUnavailable) {
-				a.notificationsUnavailable = true
+				a.notificationsUnavailable.Store(true)
 				return
 			}
 			continue
@@ -397,27 +419,11 @@ func serviceName(id string) string {
 	return id
 }
 
-// limitsTitle heads the section that chooses which of a service's periods the
-// icon draws.
-func limitsTitle(id string, p i18n.Printer) string {
-	switch id {
-	case model.SourceClaudeCode:
-		return p.T("claudeLimits")
-	case model.SourceCodex:
-		return p.T("codexLimits")
-	case model.SourceCursor:
-		return p.T("cursorLimits")
-	case model.SourceAntigravity:
-		return p.T("antigravityLimits")
-	}
-	return serviceName(id)
-}
-
 // watchedGauges are the limits the icon is drawing, which is how the user has
 // already said which ones they care about.
-func watchedGauges(cfg *config.Config, snap *model.Snapshot, p i18n.Printer) []notifyengine.Gauge {
+func watchedGauges(cells []render.Cell) []notifyengine.Gauge {
 	var out []notifyengine.Gauge
-	for _, cell := range displayCells(cfg, snap) {
+	for _, cell := range cells {
 		out = append(out, notifyengine.Gauge{
 			Source: cell.Service, Name: serviceName(cell.Service),
 			Window: cell.Status.Window, Status: cell.Status,
@@ -429,6 +435,15 @@ func watchedGauges(cfg *config.Config, snap *model.Snapshot, p i18n.Printer) []n
 // sleepGap is how far past due a refresh has to be before the machine is
 // assumed to have been asleep rather than merely busy.
 const sleepGap = 2 * time.Minute
+
+// show publishes a snapshot to the tray and to the settings screen.
+func (a *app) show(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) {
+	snap.AggregateSources(model.AllWindows, cfg.EnabledDisplaySources())
+	a.snap.Store(snap)
+	a.backend.SetIcon(a.renderIcon(cfg, snap))
+	a.backend.SetTooltip(tooltip(snap, now, p))
+	a.backend.SetMenu(buildMenu(cfg, snap, now, p))
+}
 
 // noteSleep spots the gap a suspended machine leaves in the refresh loop.
 //
@@ -480,22 +495,26 @@ func (a *app) startUpdateCheck(cfg *config.Config, now time.Time) {
 	if !a.updates.Begin(now, time.Duration(settings.IntervalHours)*time.Hour) {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		release, err := a.updates.Check(ctx, version.String())
-		if err != nil {
-			// Being offline is ordinary. The next check is a whole interval
-			// away, so this cannot fill the log.
-			log.Printf("update check: %v", err)
-			return
-		}
-		if release == nil {
-			return
-		}
-		a.latest.Store(release)
-		a.requestRefresh()
-	}()
+	go a.checkForUpdate()
+}
+
+// checkForUpdate asks GitHub for the latest release, once a check has been
+// claimed.
+func (a *app) checkForUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	release, err := a.updates.Check(ctx, version.String())
+	if err != nil {
+		// Being offline is ordinary. The next check is a whole interval
+		// away, so this cannot fill the log.
+		log.Printf("update check: %v", err)
+		return
+	}
+	if release == nil {
+		return
+	}
+	a.latest.Store(release)
+	a.requestRefresh()
 }
 
 // reloadConfigIfChanged picks up edits made in the config file, so calibrating
@@ -518,8 +537,23 @@ func (a *app) reloadConfigIfChanged() {
 	a.rebuild()
 }
 
-func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+// iconCells are the cells the icon actually draws. The square Windows icon has
+// room for fewer than the menu bar, and in its single layout for one; the
+// limit alerts watch exactly what is drawn, so the two never disagree.
+func (a *app) iconCells(cfg *config.Config, snap *model.Snapshot) []render.Cell {
 	cells := displayCells(cfg, snap)
+	if a.backend == nil || a.backend.Layout() == tray.LayoutStrip {
+		return cells
+	}
+	cells = capSquareCells(cells)
+	if cfg.IconGeometry().WindowsLayout == "single" && len(cells) > 1 {
+		cells = capSquareCellsTo(cells, 1)
+	}
+	return cells
+}
+
+func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+	cells := a.iconCells(cfg, snap)
 	dark := a.backend.Appearance() == tray.AppearanceDark
 	geometry := cfg.IconGeometry()
 	opts := render.Options{
@@ -542,11 +576,10 @@ func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData
 		}
 	}
 
-	square := capSquareCells(cells)
 	data, err := render.ICO(func(size int) *image.RGBA {
 		o := opts
 		o.Scale = 1
-		base := render.SquareCells(square, o, geometry.WindowsLayout).Image
+		base := render.SquareCells(cells, o, geometry.WindowsLayout).Image
 		return render.ResizeNearest(base, size)
 	})
 	if err != nil {
@@ -634,14 +667,18 @@ const squareCellLimit = 3
 // most constrained cells rather than shrinking every bar into a stripe:
 // somebody watching four accounts is watching for the one in trouble.
 func capSquareCells(cells []render.Cell) []render.Cell {
-	if len(cells) <= squareCellLimit {
+	return capSquareCellsTo(cells, squareCellLimit)
+}
+
+func capSquareCellsTo(cells []render.Cell, limit int) []render.Cell {
+	if len(cells) <= limit {
 		return cells
 	}
 	ranked := append([]render.Cell(nil), cells...)
 	sort.SliceStable(ranked, func(i, j int) bool {
 		return ranked[i].Status.RemainingPercent() < ranked[j].Status.RemainingPercent()
 	})
-	return ranked[:squareCellLimit]
+	return ranked[:limit]
 }
 
 // findSource looks for a selection that names one account exactly.
@@ -721,7 +758,27 @@ const (
 	idHistory       = "history"
 	idUpdateCheck   = "update-check"
 	idLimitAlerts   = "limit-alerts"
+	// idCollectPfx turns reading a service on or off.
+	idCollectPfx = "collect:"
+	// idServiceMovePfx moves a service: "service:move:codex:up".
+	idServiceMovePfx = "service:move:"
+	// idOverviewWindowPfx charts or stops charting one period.
+	idOverviewWindowPfx = "overview-window:"
 )
+
+// accountIDs lists the accounts a service reported, in provider order.
+func accountIDs(snap *model.Snapshot, family string) []string {
+	var out []string
+	if snap == nil {
+		return nil
+	}
+	for _, src := range snap.Sources {
+		if sourceFamily(src.ID) == family {
+			out = append(out, src.ID)
+		}
+	}
+	return out
+}
 
 // homepageURL is where the about section sends anyone looking for the source,
 // the README, or somewhere to report a problem.
@@ -737,6 +794,9 @@ func buildMenu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.P
 		}
 		items = append(items, tray.Item{Title: name, Disabled: true})
 
+		if src.Pending {
+			items = append(items, tray.Item{Title: p.T("fetching"), Disabled: true, Indent: 1})
+		}
 		if src.Err != "" {
 			items = append(items, tray.Item{Title: "⚠ " + src.Err, Disabled: true, Indent: 1})
 		}
@@ -894,81 +954,123 @@ func tooltip(snap *model.Snapshot, now time.Time, p i18n.Printer) string {
 	return strings.Join(lines, "\n")
 }
 
+// onClick handles a tray menu click. The menu has nowhere to show an error, so
+// a refused or failed change is only logged; the settings page calls perform
+// directly and reports it.
 func (a *app) onClick(id string) {
+	if err := a.perform(id); err != nil {
+		log.Printf("%s: %v", id, err)
+	}
+}
+
+// perform carries out one menu or settings row and says whether it worked.
+func (a *app) perform(id string) error {
 	// Nothing here takes the app lock before dispatching: quitting must not have
 	// to wait for a refresh that is currently blocked in a provider subprocess.
 	switch {
 	case id == idQuit:
 		a.backend.Quit()
-		return
+		return nil
 	case id == idRefresh:
 		// A refresh somebody asked for is worth going to the service for; the
 		// scheduled ones stay cheap.
 		a.authoritative.Store(true)
 		a.requestRefresh()
-		return
+		return nil
 	case id == idSettings:
 		a.openSettings()
-		return
+		return nil
 	case id == idConfig:
-		if err := openPath(a.currentConfig().FilePath()); err != nil {
-			log.Printf("open config: %v", err)
-		}
-		return
+		return openPath(a.currentConfig().FilePath())
 	case id == idHomepage:
-		if err := openPath(homepageURL); err != nil {
-			log.Printf("open homepage: %v", err)
-		}
-		return
+		return openPath(homepageURL)
 	case id == idAutostart:
 		enabled, err := autostart.Enabled()
 		if err == nil {
 			err = autostart.Set(!enabled)
 		}
-		if err != nil {
-			log.Printf("launch at startup: %v", err)
-		}
 		a.requestRefresh()
-		return
+		return err
 	case id == idNotifications:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleBankedResetNotifications() })
+		return a.change(func(c *config.Config) error { return c.ToggleBankedResetNotifications() })
 	case id == idHistory:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleHistory() })
+		return a.change(func(c *config.Config) error { return c.ToggleHistory() })
 	case id == idUpdateCheck:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleUpdateCheck() })
+		return a.change(func(c *config.Config) error { return c.ToggleUpdateCheck() })
 	case id == idLimitAlerts:
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleLimitThresholds() })
+		return a.change(func(c *config.Config) error { return c.ToggleLimitThresholds() })
 	case strings.HasPrefix(id, idLanguagePfx):
 		language := strings.TrimPrefix(id, idLanguagePfx)
-		a.mutateConfig(func(c *config.Config) error { return c.SetLanguage(language) })
+		return a.change(func(c *config.Config) error { return c.SetLanguage(language) })
 	case strings.HasPrefix(id, idModePfx):
 		m := config.DisplayMode(strings.TrimPrefix(id, idModePfx))
 		if !m.Valid() {
-			return
+			return fmt.Errorf("unknown display mode %q", m)
 		}
-		a.mutateConfig(func(c *config.Config) error { return c.SetDisplayMode(m) })
+		return a.change(func(c *config.Config) error { return c.SetDisplayMode(m) })
 	case strings.HasPrefix(id, idLimitPfx):
 		parts := strings.Split(strings.TrimPrefix(id, idLimitPfx), ":")
 		if len(parts) != 2 {
-			return
+			return fmt.Errorf("malformed limit row %q", id)
 		}
 		source, choice := parts[0], parts[1]
-		if choice == "auto" {
-			a.mutateConfig(func(c *config.Config) error { return c.SetAutoShortest(source, true) })
-			break
+		switch choice {
+		case "auto":
+			return a.change(func(c *config.Config) error { return c.SetAutoShortest(source, true) })
+		case "manual":
+			return a.change(func(c *config.Config) error { return c.SetAutoShortest(source, false) })
 		}
 		w, ok := model.ParseWindow(choice)
 		if !ok {
-			return
+			return fmt.Errorf("unknown period %q", choice)
 		}
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleWindow(source, w) })
+		return a.change(func(c *config.Config) error { return c.ToggleWindow(source, w) })
 	case strings.HasPrefix(id, idSourcePfx):
 		source := strings.TrimPrefix(id, idSourcePfx)
-		a.mutateConfig(func(c *config.Config) error { return c.ToggleDisplaySource(source) })
-	default:
-		return
+		if family := sourceFamily(source); family != source {
+			accounts := accountIDs(a.snap.Load(), family)
+			return a.change(func(c *config.Config) error { return c.ToggleDisplayAccount(source, accounts) })
+		}
+		return a.change(func(c *config.Config) error { return c.ToggleDisplaySource(source) })
+	case strings.HasPrefix(id, idCollectPfx):
+		family := strings.TrimPrefix(id, idCollectPfx)
+		return a.change(func(c *config.Config) error { return c.ToggleCollecting(family) })
+	case strings.HasPrefix(id, idServiceMovePfx):
+		family, direction, _ := strings.Cut(strings.TrimPrefix(id, idServiceMovePfx), ":")
+		offset := map[string]int{"up": -1, "down": 1}[direction]
+		if offset == 0 {
+			return fmt.Errorf("malformed move %q", id)
+		}
+		return a.change(func(c *config.Config) error { return c.MoveService(family, offset) })
+	case strings.HasPrefix(id, idOverviewWindowPfx):
+		w, ok := model.ParseWindow(strings.TrimPrefix(id, idOverviewWindowPfx))
+		if !ok {
+			return fmt.Errorf("unknown period in %q", id)
+		}
+		return a.change(func(c *config.Config) error { return c.ToggleOverviewWindow(w) })
+	}
+	return fmt.Errorf("unknown row %q", id)
+}
+
+// change applies a config edit under the app lock and rebuilds only what the
+// edit touched. Providers keep caches that are expensive to refill (a fresh
+// agy reading takes seconds), and the history recorder paces its writes, so a
+// colour change must not throw either away.
+func (a *app) change(edit func(*config.Config) error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sources, recording := a.cfg.SourcesFingerprint(), a.cfg.HistorySettings()
+	if err := edit(a.cfg); err != nil {
+		return err
+	}
+	if a.cfg.SourcesFingerprint() != sources {
+		a.rebuild()
+	}
+	if a.recorder != nil && a.cfg.HistorySettings() != recording {
+		a.recorder = newRecorder(a.cfg)
 	}
 	a.requestRefresh()
+	return nil
 }
 
 func openPath(path string) error {

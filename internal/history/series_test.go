@@ -128,3 +128,15 @@ func TestAvailableListsSeriesInDisplayOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestObservedCountsSamplesPerHour(t *testing.T) {
+	start := time.Date(2026, 8, 3, 9, 0, 0, 0, time.UTC) // a Monday
+	var samples []Sample
+	for i := 0; i < 3; i++ {
+		samples = append(samples, sample(start.Add(time.Duration(i)*20*time.Minute), 90, -1))
+	}
+	got := Observed(samples, claude5h, time.UTC)
+	if got[1][9] != 3 || got[1][10] != 0 {
+		t.Errorf("observed = %v at 9h, %v at 10h; want 3 and 0", got[1][9], got[1][10])
+	}
+}

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,320 +9,306 @@
 /* Every control is a form submission and works without a script. app.js only
    makes the round trip quieter: it swaps the page in place rather than
    reloading, which keeps the scroll position and saves redrawing every chart
-   to flip one checkbox. */
+   to flip one switch.
+
+   The layout follows the platform settings windows people already know: a
+   sidebar of pages, and on each page grouped lists whose rows put what a
+   setting is on the left and its control on the right. */
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
+  --bg: #f2f2f5;
+  --sidebar: #e9e9ee;
+  --panel: #ffffff;
   --fg: #1c1c1e;
-  --dim: #6b6b70;
-  --line: #e3e3e6;
+  --dim: #6b6b72;
+  --faint: #8e8e95;
+  --line: #e2e2e7;
+  --field: #f6f6f8;
+  --hover: #f0f0f3;
   --accent: #087567;
-  --raised: #fafafa;
-  --hover: #f0f0f2;
+  --accent-ink: #ffffff;
+  --accent-soft: #e1f1ee;
+  --good: #15803d;
+  --warn: #a16207;
+  --critical: #be123c;
+  --unknown: #a1a1a8;
+  --track: #e6e6eb;
+  --danger: #be123c;
+  --shadow: 0 1px 2px rgb(0 0 0 / .05), 0 0 0 1px rgb(0 0 0 / .045);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1c1e;
-    --fg: #f2f2f2;
-    --dim: #9a9aa0;
-    --line: #38383c;
+    --bg: #1b1b1d;
+    --sidebar: #222225;
+    --panel: #2a2a2d;
+    --fg: #f2f2f4;
+    --dim: #a1a1a8;
+    --faint: #7c7c84;
+    --line: #3a3a3f;
+    --field: #222225;
+    --hover: #333337;
     --accent: #52c7b8;
-    --raised: #232326;
-    --hover: #2c2c30;
+    --accent-ink: #0b2622;
+    --accent-soft: #1f3a36;
+    --good: #4ade80;
+    --warn: #facc15;
+    --critical: #fb7185;
+    --unknown: #6b6b72;
+    --track: #3a3a3f;
+    --danger: #fb7185;
+    --shadow: 0 0 0 1px rgb(255 255 255 / .05);
   }
 }
 * { box-sizing: border-box; }
+html, body { min-height: 100%; }
 body {
   margin: 0;
-  padding: 1.5rem 1rem 2.5rem;
   background: var(--bg);
   color: var(--fg);
-  font: 15px/1.55 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui,
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui,
         "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-main { max-width: 72rem; margin: 0 auto; }
-header {
-  display: flex;
-  align-items: center;
-  gap: .75rem;
-  margin-bottom: 1rem;
-}
-/* The bat is the app icon rather than a chart, so it stays pixel art and asks
-   the browser not to smooth it. */
-.mascot svg {
-  display: block;
-  width: 2.25rem;
-  height: 2.25rem;
-  image-rendering: pixelated;
-}
-h1 {
-  font-size: 1.25rem;
-  font-weight: 650;
-  margin: 0;
-  letter-spacing: -0.01em;
-}
-h1 .version { color: var(--dim); font-size: .8rem; font-weight: 400; margin-left: .6rem; }
-.col { min-width: 0; }
-section { margin-bottom: 1.5rem; }
-.tabbar {
-  display: none;
-  gap: .35rem;
-  padding: .25rem;
-  margin: 0 0 1rem;
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--raised);
-}
-.js .tabbar { display: flex; }
-.tab-button {
-  flex: 1 0 auto;
-  padding: .42rem .7rem;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dim);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tab-button:hover { background: var(--hover); color: var(--fg); }
-.tab-button[aria-selected="true"] {
-  background: var(--bg);
-  color: var(--fg);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .12);
-}
-.tab-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.save-status {
-  display: none;
-  min-height: 1.15rem;
-  margin: -.65rem 0 .4rem;
-  color: var(--accent);
-  font-size: .85rem;
-  text-align: right;
-}
-.js .save-status { display: block; }
-.save-status.error { color: #be123c; }
-.tab-panel { margin-bottom: 1.25rem; }
-.js .tab-panel { display: none; }
-.js .tab-panel.active { display: block; }
-.panel-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-.settings-grid {
-  columns: 18rem;
-  column-gap: 1rem;
-}
-.settings-grid section {
-  display: inline-block;
-  width: 100%;
-  margin: 0 0 1rem;
-  break-inside: avoid;
-}
-h2 {
-  font-size: .78rem;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: .07em;
-  color: var(--dim);
-  margin: 0 0 .4rem;
-}
-.rows {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--raised);
-}
-.rows > * { border-top: 1px solid var(--line); }
-.rows > *:first-child { border-top: none; }
-.note {
-  padding: .4rem .75rem .5rem;
-  color: var(--dim);
-  font-size: .85rem;
-}
-.note.indent, .choice.indent { padding-left: 2.15rem; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* A row is a submit button: the click posts the row's id and the server
-   decides what it means, exactly as a menu click does. */
-.choice {
-  display: flex;
-  align-items: center;
-  gap: .6rem;
-  width: 100%;
-  padding: .48rem .75rem;
-  background: none;
-  border: none;
-  border-top: 1px solid var(--line);
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
+/* ---- Frame -------------------------------------------------------------- */
+.app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  display: flex; flex-direction: column;
+  padding: 1rem .7rem;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
 }
-.choice:first-child { border-top: none; }
-.choice:hover { background: var(--hover); }
-.choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mark {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  border: 1.5px solid var(--dim);
-  display: grid;
-  place-items: center;
+.brand { display: flex; align-items: center; gap: .6rem; padding: .2rem .5rem 1.1rem; }
+/* The bat is the app icon rather than a chart, so it stays pixel art. */
+.mascot svg { display: block; width: 2rem; height: 2rem; image-rendering: pixelated; }
+.brand-name { display: block; font-weight: 650; font-size: 1.02rem; letter-spacing: -.01em; line-height: 1.2; }
+.brand-version { display: block; color: var(--faint); font-size: .74rem; line-height: 1.2; }
+.nav-group + .nav-group { margin-top: 1rem; }
+.nav-heading { margin: 0 0 .2rem; padding: 0 .6rem; color: var(--faint); font-size: .72rem; font-weight: 600; }
+.nav-item {
+  display: flex; align-items: center; gap: .55rem; width: 100%;
+  padding: .36rem .6rem; margin: 1px 0;
+  border: none; border-radius: 7px; background: none;
+  text-align: left; cursor: pointer;
 }
-.mark.box { border-radius: 4px; }
-.mark.dot { border-radius: 50%; }
-.choice[aria-checked="true"] .mark {
-  background: var(--accent);
-  border-color: var(--accent);
+.nav-item:hover { background: var(--hover); }
+.nav-item[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+.nav-item[aria-selected="true"] .dot { box-shadow: 0 0 0 1.5px var(--accent-ink); }
+.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--faint); }
+.dot.ok { background: var(--good); }
+.dot.warn { background: var(--warn); }
+.dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.sidebar-foot { margin-top: auto; padding: 1.2rem .6rem 0; font-size: .8rem; }
+.sidebar-foot a { color: var(--dim); text-decoration: none; }
+.sidebar-foot a:hover { color: var(--accent); }
+
+main { min-width: 0; padding: 1.75rem 2.25rem 4rem; }
+.panel { max-width: 46rem; margin: 0 auto; }
+.panel.wide { max-width: 78rem; }
+.js .panel { display: none; }
+.js .panel.active { display: block; }
+.panel-head { margin-bottom: 1.3rem; }
+.panel-head h1 { margin: 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -.015em; }
+.panel-head p { margin: .2rem 0 0; color: var(--dim); }
+/* Without the script every panel is shown, one after another. */
+.panel + .panel { margin-top: 3rem; }
+.js .panel + .panel { margin-top: 0; }
+
+@media (max-width: 52rem) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    z-index: 5; height: auto; flex-direction: row; align-items: center;
+    gap: .5rem; padding: .5rem .75rem; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line);
+  }
+  .sidebar > div[role="tablist"] { display: flex; gap: .25rem; }
+  .brand { padding: 0 .25rem 0 0; }
+  .brand-text, .nav-heading, .sidebar-foot { display: none; }
+  .nav-group { display: flex; gap: .15rem; }
+  .nav-group + .nav-group { margin-top: 0; }
+  .nav-item { width: auto; white-space: nowrap; }
+  main { padding: 1.25rem 1rem 3rem; }
 }
-.mark::after { content: ""; }
-.choice[aria-checked="true"] .mark.box::after {
-  width: .55rem; height: .3rem;
-  border: 2px solid var(--bg);
-  border-top: none; border-right: none;
-  transform: translateY(-1px) rotate(-45deg);
-}
-.choice[aria-checked="true"] .mark.dot::after {
-  width: .42rem; height: .42rem;
-  border-radius: 50%;
-  background: var(--bg);
-}
-.action {
-  display: block;
-  width: 100%;
-  padding: .48rem .75rem;
-  background: none;
-  border: none;
-  border-top: 1px solid var(--line);
-  font: inherit;
-  color: var(--accent);
-  text-align: left;
-  cursor: pointer;
-  text-decoration: none;
-}
-.action:first-child { border-top: none; }
-.action:hover { background: var(--hover); }
-.action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.setting-form {
-  display: grid;
-  grid-template-columns: minmax(7rem, .8fr) minmax(0, 1.2fr) auto;
-  gap: .4rem .55rem;
-  align-items: center;
-  padding: .48rem .75rem;
-}
-.setting-form label { color: var(--dim); font-size: .82rem; }
-.setting-form input, .setting-form select {
-  min-width: 0;
-  width: 100%;
-  padding: .36rem .5rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-}
-.setting-form input::placeholder {
-  color: var(--dim);
-  opacity: 1;
-}
-.setting-form input[type="color"] { height: 1.9rem; padding: .18rem; }
-.setting-form input:focus-visible, .setting-form select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.save {
-  padding: .45rem .7rem;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-.save:hover { background: var(--hover); }
-.js .setting-form { grid-template-columns: minmax(7rem, .8fr) minmax(0, 1.2fr); }
-.js .setting-form .save { display: none; }
-@media (max-width: 32rem) {
-  .setting-form, .js .setting-form { grid-template-columns: minmax(0, 1fr); }
-  .setting-form label { grid-column: 1; }
-}
-/* Charts tile instead of stacking: at full width each one was as tall as the
-   window, which is a lot of room for a line that only has to show a shape. */
-.rows.grid {
-  display: grid;
-  /* auto-fill, not auto-fit: auto-fit collapses the empty tracks, so a single
-     chart stretches across the whole column and towers over the page. Keeping
-     the tracks means one chart is the same size as one of two. */
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  border: none;
-  background: none;
-  gap: .75rem;
-}
-.rows.grid > * {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--raised);
-}
-figure.chart {
-  margin: 0;
-  padding: .7rem .8rem .8rem;
-  border-top: 1px solid var(--line);
+
+/* ---- Groups ------------------------------------------------------------- */
+.groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.7rem 1.1rem; }
+.group { grid-column: 1 / -1; min-width: 0; }
+.group.half { grid-column: span 1; }
+@media (max-width: 64rem) { .group.half { grid-column: 1 / -1; } }
+.group-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .5rem .75rem; margin: 0 0 .5rem; padding: 0 .2rem; }
+.group-head h2 { flex: 1 1 auto; margin: 0; font-size: .95rem; font-weight: 650; }
+.group-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
+.group-note { margin: -.2rem .2rem .6rem; color: var(--dim); font-size: .84rem; }
+.card { background: var(--panel); border-radius: 11px; box-shadow: var(--shadow); overflow: hidden; }
+
+/* ---- Rows --------------------------------------------------------------- */
+/* A row is one setting: what it is on the left, its control on the right.
+   Rules run between rows, inset from the left like the platform lists. */
+.row {
   position: relative;
+  display: flex; align-items: center; gap: 1rem;
+  min-height: 2.85rem; padding: .55rem 1rem;
 }
-figure.chart:first-child { border-top: none; }
-figure.chart figcaption {
-  color: var(--dim);
-  font-size: .78rem;
-  margin-bottom: .4rem;
+.row + .row::before { content: ""; position: absolute; top: 0; left: 1rem; right: 0; border-top: 1px solid var(--line); }
+.row.indent { padding-left: 2.25rem; }
+.row.indent::before { left: 2.25rem; }
+.row-text { flex: 1; min-width: 0; }
+.row-label { display: block; }
+.row-detail { display: block; color: var(--dim); font-size: .81rem; margin-top: .05rem; overflow-wrap: anywhere; }
+.row-control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: .4rem; max-width: 62%; }
+.row.disabled .row-text, .row.disabled .row-control { opacity: .45; }
+.row-form { display: contents; }
+
+/* A switch row is one big button: the whole line toggles. */
+.switch-row {
+  display: flex; align-items: center; gap: 1rem; flex: 1; min-width: 0;
+  margin: -.55rem -1rem; padding: .55rem 1rem; min-height: 2.85rem;
+  background: none; border: none; text-align: left; cursor: pointer;
 }
-/* The charts are dot art; the SVG itself carries shape-rendering="crispEdges",
-   which is what keeps the dots square as the page scales them. */
+.row.indent .switch-row { margin-left: -2.25rem; padding-left: 2.25rem; }
+.switch-row:hover:not(:disabled) { background: var(--hover); }
+.switch-row:disabled { cursor: not-allowed; }
+.switch-row:focus-visible { outline-offset: -2px; }
+.switch {
+  flex: none; position: relative; width: 2.35rem; height: 1.38rem; border-radius: 1rem;
+  background: var(--track); transition: background .15s;
+}
+.switch::after {
+  content: ""; position: absolute; top: .14rem; left: .14rem; width: 1.1rem; height: 1.1rem;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3);
+  transition: transform .15s;
+}
+[aria-checked="true"] > .switch { background: var(--accent); }
+[aria-checked="true"] > .switch::after { transform: translateX(.97rem); }
+.radio-mark { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+[aria-checked="true"] > .radio-mark { box-shadow: inset 0 0 0 .34rem var(--accent); }
+
+/* Segmented control: one choice of a few, all visible. */
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: var(--track); }
+.segmented button { padding: .25rem .75rem; border: none; border-radius: 6px; background: none; color: var(--dim); cursor: pointer; white-space: nowrap; }
+.segmented button:hover:not(:disabled) { color: var(--fg); }
+.segmented button[aria-checked="true"] { background: var(--panel); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
+.segmented button:disabled { cursor: not-allowed; opacity: .5; }
+
+/* Chips: several independent choices. */
+.chips { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.chips button {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .22rem .7rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--panel); color: var(--dim); cursor: pointer;
+}
+.chips button::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.chips button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.chips button[aria-checked="true"]::before { background: var(--accent); box-shadow: none; }
+.chips button:disabled { cursor: not-allowed; opacity: .55; }
+
+/* Buttons. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
+  padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--panel); cursor: pointer; white-space: nowrap; text-decoration: none; color: var(--fg);
+}
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:disabled { cursor: not-allowed; opacity: .45; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.danger { color: var(--danger); }
+.btn.icon { padding: .3rem .5rem; min-width: 2rem; }
+.buttons { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.link-row { color: var(--accent); text-decoration: none; }
+a.link-row:hover { text-decoration: underline; }
+.link-row.danger { color: var(--danger); }
+
+/* Fields. */
+.field { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
+.field input, .field select {
+  min-width: 0; width: 15rem; max-width: 100%;
+  padding: .32rem .55rem; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--field);
+}
+.field input[type="number"] { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.field select { width: auto; }
+.field input:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+/* Lighter than any real value, so an example is never read as a setting. */
+.field input::placeholder { color: var(--faint); opacity: .85; font-style: italic; }
+.field input:invalid { border-color: var(--danger); }
+.unit { color: var(--dim); font-size: .85rem; white-space: nowrap; }
+.js .field .save { display: none; }
+.js .field.manual .save { display: inline-flex; }
+.color-field input[type="text"] { width: 6.3rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-transform: uppercase; }
+.color-field .swatch { display: none; width: 2rem; height: 1.8rem; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer; }
+.js .color-field .swatch { display: block; }
+
+/* A reading rather than a setting. */
+.status { display: flex; align-items: flex-start; gap: .6rem; flex: 1; min-width: 0; }
+.status > .dot { width: .6rem; height: .6rem; margin-top: .45rem; }
+.status.warn .row-label { color: var(--warn); font-weight: 600; }
+.text-row { color: var(--dim); font-size: .86rem; }
+
+/* Previews of the icon, each on its theme's menu bar colour. */
+.previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; padding: .9rem 1rem; }
+.preview-frame { margin: 0; display: flex; flex-direction: column; gap: .4rem; }
+.preview-frame figcaption { color: var(--dim); font-size: .8rem; }
+.preview-bar { padding: .7rem .8rem; border-radius: 9px; }
+.preview-bar.light { background: #e4e4e8; }
+.preview-bar.dark { background: #2c2c30; }
+.preview { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+
+/* ---- Overview tiles ----------------------------------------------------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .9rem; }
+.tile {
+  --svc: var(--svc-l, var(--accent));
+  position: relative; display: flex; flex-direction: column; gap: .75rem;
+  padding: 1rem 1.05rem .95rem 1.25rem;
+  background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+}
+@media (prefers-color-scheme: dark) { .tile { --svc: var(--svc-d, var(--accent)); } }
+.tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--svc); }
+.tile-head { display: flex; align-items: flex-start; gap: .5rem; }
+.tile-name { flex: 1; min-width: 0; font-weight: 600; }
+.tile-name small { display: block; color: var(--dim); font-size: .76rem; font-weight: 400; }
+.tile-big { font-size: 1.75rem; font-weight: 650; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.meters { display: grid; gap: .6rem; }
+.meter-top { display: flex; align-items: baseline; gap: .45rem; font-size: .84rem; }
+.meter-label { font-weight: 600; min-width: 2.4rem; }
+.meter-value { font-variant-numeric: tabular-nums; }
+.meter-level { margin-left: auto; padding: 0 .4rem; border-radius: 999px; font-size: .72rem; font-weight: 600; line-height: 1.5; white-space: nowrap; color: var(--fg); background: var(--track); }
+.meter.warn .meter-level::before, .meter.critical .meter-level::before { content: "▲ "; font-size: .6rem; }
+.meter.warn .meter-level::before { color: var(--warn); }
+.meter.critical .meter-level::before { color: var(--critical); }
+.meter-note { margin-top: .22rem; color: var(--dim); font-size: .74rem; }
+.meter-track { height: 6px; margin-top: .28rem; border-radius: 3px; background: var(--track); overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 3px; background: var(--unknown); }
+.meter-fill.good { background: var(--good); }
+.meter-fill.warn { background: var(--warn); }
+.meter-fill.critical { background: var(--critical); }
+.tile-lines { margin: 0; padding: 0; list-style: none; font-size: .84rem; color: var(--dim); }
+.tile-lines li + li { margin-top: .2rem; }
+.tile.warn .tile-lines li:first-child { color: var(--critical); font-weight: 600; }
+.tile-foot { margin-top: auto; color: var(--faint); font-size: .76rem; }
+.tile.pending .tile-big { color: var(--faint); }
+
+/* ---- Charts ------------------------------------------------------------- */
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: .9rem; }
+figure.chart { position: relative; margin: 0; padding: .85rem 1rem 1rem; background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); }
+figure.chart figcaption { margin-bottom: .45rem; font-size: .84rem; font-weight: 600; }
 figure.chart svg { display: block; width: 100%; height: auto; }
 figure.chart[data-hover] svg { cursor: crosshair; }
-.chart-cross, .chart-dot, .chart-cell {
-  position: absolute;
-  pointer-events: none;
-  display: none;
-}
-.chart-cross {
-  border-left: 1px solid var(--accent);
-  opacity: .4;
-}
-.chart-dot {
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--raised);
-}
-.chart-cell {
-  border: 1.5px solid var(--accent);
-  border-radius: 2px;
-  box-sizing: border-box;
-}
+.chart-summary { margin: .45rem 0 0; color: var(--dim); font-size: .78rem; }
+.chart-cross, .chart-dot, .chart-cell { position: absolute; pointer-events: none; display: none; }
+.chart-cross { border-left: 1px solid var(--accent); opacity: .45; }
+.chart-dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+.chart-cell { border: 1.5px solid var(--accent); border-radius: 2px; }
 #chart-tip {
-  position: fixed;
-  z-index: 20;
-  pointer-events: none;
-  background: var(--raised);
-  color: var(--fg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: .2rem .5rem;
-  font-size: .78rem;
-  line-height: 1.4;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .12);
-  white-space: nowrap;
+  position: fixed; z-index: 20; pointer-events: none;
+  padding: .25rem .55rem; border-radius: 7px;
+  background: var(--panel); color: var(--fg); box-shadow: 0 6px 20px rgb(0 0 0 / .18), var(--shadow);
+  font-size: .78rem; line-height: 1.4; white-space: nowrap;
 }
+.empty { grid-column: 1 / -1; padding: 1.5rem 1rem; color: var(--dim); text-align: center; }
 /* Charts are drawn on the server, which cannot know the browser's theme, so
    both are sent and the media query keeps the one that fits. */
 .only-dark { display: none; }
@@ -330,113 +316,266 @@ figure.chart[data-hover] svg { cursor: crosshair; }
   .only-light { display: none; }
   .only-dark { display: block; }
 }
-footer { margin-top: 2.5rem; color: var(--dim); font-size: .85rem; }
-/* Only while a change is in flight. Without it a refresh that goes to the
-   service looks like nothing happened for several seconds. */
-body.busy main { opacity: .55; transition: opacity .15s ease-in; }
+
+/* ---- Feedback ----------------------------------------------------------- */
+/* Results appear where the reader is looking, whatever they scrolled to. A
+   save fades out; a failure stays until the next change. */
+.toast {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 30;
+  max-width: min(28rem, calc(100vw - 2.5rem));
+  padding: .6rem .9rem; border-radius: 10px;
+  background: var(--fg); color: var(--bg);
+  font-size: .88rem; box-shadow: 0 10px 30px rgb(0 0 0 / .25);
+}
+.toast.error { background: var(--danger); color: #fff; }
+/* Only while a change is in flight: a thin bar across the top, so a refresh
+   that goes to the service does not look like nothing happened. */
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 40; overflow: hidden; display: none; }
+.progress::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); animation: slide 1s ease-in-out infinite; }
+body.busy .progress { display: block; }
 body.busy { cursor: progress; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .progress::after { animation: none; left: 0; width: 100%; opacity: .6; }
+  .switch, .switch::after { transition: none; }
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    {{if .Mascot}}<span class="mascot">{{.Mascot}}</span>{{end}}
-    <h1>{{.Title}}{{if .Version}}<span class="version">{{.Version}}</span>{{end}}</h1>
-  </header>
-
-  <nav class="tabbar" role="tablist" aria-label="{{.SettingsLabel}}"
-       data-saved-label="{{.SavedLabel}}" data-save-error-label="{{.SaveErrorLabel}}">
-    <button class="tab-button" id="tab-overview" type="button" role="tab"
-            aria-selected="true" aria-controls="panel-overview" data-tab-target="overview">{{.OverviewLabel}}</button>
-    {{range .SettingsGroups}}
-      <button class="tab-button" id="tab-{{.ID}}" type="button" role="tab"
-              aria-selected="false" aria-controls="panel-{{.ID}}" data-tab-target="{{.ID}}">{{.Title}}</button>
+<div class="progress" aria-hidden="true"></div>
+<div class="app">
+  <nav class="sidebar" aria-label="{{.SettingsLabel}}"
+       data-saved-label="{{.SavedLabel}}" data-save-error-label="{{.SaveErrorLabel}}"
+       data-session-ended-label="{{.SessionEndedLabel}}">
+    <div class="brand">
+      {{if .Mascot}}<span class="mascot" aria-hidden="true">{{.Mascot}}</span>{{end}}
+      <span class="brand-text"><span class="brand-name">{{.Title}}</span>{{if .Version}}<span class="brand-version">{{.Version}}</span>{{end}}</span>
+    </div>
+    <div role="tablist" aria-orientation="vertical">
+    {{range .NavGroups}}
+      <div class="nav-group">
+        {{if .Title}}<p class="nav-heading">{{.Title}}</p>{{end}}
+        {{range .Items}}
+          <button class="nav-item" id="tab-{{.ID}}" type="button" role="tab" aria-selected="false"
+                  aria-controls="panel-{{.ID}}" data-tab-target="{{.ID}}">
+            {{if .Dot}}<span class="dot {{.Dot}}" aria-hidden="true"></span>{{end}}
+            <span class="nav-label">{{.Title}}</span>
+            {{if .DotLabel}}<span class="visually-hidden">{{.DotLabel}}</span>{{end}}
+          </button>
+        {{end}}
+      </div>
+    {{end}}
+    </div>
+    {{if .Footer}}
+    <div class="sidebar-foot">
+      {{if .FooterHref}}<a href="{{.FooterHref}}" target="_blank" rel="noopener noreferrer">{{.Footer}}</a>{{else}}{{.Footer}}{{end}}
+    </div>
     {{end}}
   </nav>
-  <div class="save-status" id="settings-status" role="status" aria-live="polite"></div>
 
-  <div class="tab-panel active" id="panel-overview" role="tabpanel"
-       aria-labelledby="tab-overview" data-tab-panel="overview">
-    <div class="col main">
-      {{range .Main}}{{template "section" .}}{{end}}
-    </div>
-  </div>
+  <main>
+    {{$overview := .OverviewItem}}
+    <section class="panel wide active" id="panel-{{$overview.ID}}" role="tabpanel" aria-labelledby="tab-{{$overview.ID}}" data-tab-panel="{{$overview.ID}}">
+      <header class="panel-head"><h1>{{$overview.Title}}</h1>{{if $overview.Subtitle}}<p>{{$overview.Subtitle}}</p>{{end}}</header>
+      <div class="groups" id="charts"{{if .ChartsDeferred}} data-keep{{end}}>
+        {{range .Main}}{{template "section" .}}{{end}}
+      </div>
+    </section>
 
-  {{range .SettingsGroups}}
-    <div class="tab-panel" id="panel-{{.ID}}" role="tabpanel"
-         aria-labelledby="tab-{{.ID}}" data-tab-panel="{{.ID}}">
-      <h2 class="panel-title">{{.Title}}</h2>
-      <div class="settings-grid">
+    {{range .SettingsGroups}}
+    <section class="panel" id="panel-{{.ID}}" role="tabpanel" aria-labelledby="tab-{{.ID}}" data-tab-panel="{{.ID}}">
+      <header class="panel-head"><h1>{{.Title}}</h1>{{if .Subtitle}}<p>{{.Subtitle}}</p>{{end}}</header>
+      <div class="groups">
         {{range .Sections}}{{template "section" .}}{{end}}
       </div>
-    </div>
-  {{end}}
-
-  {{if .Footer}}
-  <footer>
-    {{if .FooterHref}}<a href="{{.FooterHref}}" target="_blank" rel="noopener noreferrer">{{.Footer}}</a>
-    {{else}}{{.Footer}}{{end}}
-  </footer>
-  {{end}}
-</main>
+    </section>
+    {{end}}
+  </main>
+</div>
+<div class="toast" id="settings-status" role="status" aria-live="polite" hidden></div>
 <script src="/app.js" defer></script>
 </body>
 </html>
 
+{{define "formattrs"}} method="post" action="/apply" data-async{{if .Done}} data-done="{{.Done}}"{{end}}{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}{{if .Heavy}} data-full{{end}}{{end}}
+
+{{define "text"}}<span class="row-text"><span class="row-label">{{.Label}}</span>{{if .Detail}}<span class="row-detail" id="note-{{.ID}}">{{.Detail}}</span>{{end}}</span>{{end}}
+
+{{define "optattrs"}} name="id" value="{{.Value}}"{{if .Disabled}} disabled{{end}}{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}{{if .Done}} data-done="{{.Done}}"{{end}}{{if .AriaLabel}} aria-label="{{.AriaLabel}}" title="{{.AriaLabel}}"{{end}}{{end}}
+
 {{define "section"}}
-<section>
-  {{if .Title}}<h2>{{.Title}}</h2>{{end}}
-  <div class="rows{{if .Grid}} grid{{end}}">
-    {{range .Rows}}{{$row := .}}
-      {{if eq .Kind 6}}
-        <form class="setting-form" method="post" action="/apply" data-async>
-          <input type="hidden" name="id" value="{{.ID}}">
-          <label for="field-{{.ID}}">{{.Label}}</label>
-          <select id="field-{{.ID}}" name="value">
-            {{range .Options}}<option value="{{.Value}}"{{if eq .Value $row.Value}} selected{{end}}>{{.Label}}</option>{{end}}
-          </select>
-          <button class="save" type="submit">{{.SubmitLabel}}</button>
-        </form>
-        {{if .Detail}}<div class="note">{{.Detail}}</div>{{end}}
-      {{else if eq .Kind 5}}
-        <form class="setting-form" method="post" action="/apply" data-async>
-          <input type="hidden" name="id" value="{{.ID}}">
-          <label for="field-{{.ID}}">{{.Label}}</label>
-          <input id="field-{{.ID}}" name="value" type="{{.InputType}}" value="{{.Value}}"
-                 {{if .Min}}min="{{.Min}}"{{end}} {{if .Max}}max="{{.Max}}"{{end}}
-                 {{if .Step}}step="{{.Step}}"{{end}} {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}>
-          <button class="save" type="submit">{{.SubmitLabel}}</button>
-        </form>
-        {{if .Detail}}<div class="note">{{.Detail}}</div>{{end}}
-      {{else if eq .Kind 4}}
-        <figure class="chart"{{if .Hover}} data-hover="{{.Hover}}"{{end}}>
-          {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
-          {{.SVG}}
-        </figure>
-      {{else if eq .Kind 3}}
-        <div class="note{{if .Indent}} indent{{end}}">{{.Label}}</div>
-      {{else if eq .Kind 2}}
-        {{if .Href}}
-          <a class="action" href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>
-        {{else}}
-          <form method="post" action="/apply" data-async>
-            <input type="hidden" name="id" value="{{.ID}}">
-            <button class="action" type="submit">{{.Label}}</button>
-          </form>
-        {{end}}
-      {{else}}
-        <form method="post" action="/apply" data-async>
-          <input type="hidden" name="id" value="{{.ID}}">
-          <button class="choice{{if .Indent}} indent{{end}}" type="submit"
-                  role="{{if eq .Kind 1}}radio{{else}}switch{{end}}"
-                  aria-checked="{{if .Checked}}true{{else}}false{{end}}">
-            <span class="mark {{if eq .Kind 1}}dot{{else}}box{{end}}"></span>
-            <span>{{.Label}}</span>
-          </button>
-        </form>
-        {{if .Detail}}<div class="note{{if .Indent}} indent{{end}}">{{.Detail}}</div>{{end}}
-      {{end}}
-    {{end}}
+<section class="group{{if .Half}} half{{end}}">
+  {{if or .Title .Tools}}
+  <div class="group-head">
+    {{if .Title}}<h2>{{.Title}}</h2>{{end}}
+    {{if .Tools}}<div class="group-tools">{{range .Tools}}{{template "control" .}}{{end}}</div>{{end}}
   </div>
+  {{end}}
+  {{if .Note}}<p class="group-note">{{.Note}}</p>{{end}}
+  {{if .Grid}}
+    <div class="{{if .Rows}}{{with index .Rows 0}}{{if eq .Kind 4}}charts{{else}}tiles{{end}}{{end}}{{end}}">
+      {{range .Rows}}{{template "tile" .}}{{end}}
+    </div>
+  {{else if .Rows}}
+    <div class="card">
+      {{range .Rows}}{{template "row" .}}{{end}}
+    </div>
+  {{end}}
 </section>
+{{end}}
+
+{{/* Controls that can stand on their own, in a row or a section's toolbar. */}}
+{{define "control"}}
+  {{if eq .Kind 10}}
+    <form class="segmented" role="radiogroup"{{if .Label}} aria-label="{{.Label}}"{{end}}{{template "formattrs" .}}>
+      {{range .Options}}<button type="submit" role="radio" aria-checked="{{if .Checked}}true{{else}}false{{end}}"{{template "optattrs" .}}>{{.Label}}</button>{{end}}
+    </form>
+  {{else if eq .Kind 11}}
+    <form class="chips" role="group"{{if .Label}} aria-label="{{.Label}}"{{end}}{{template "formattrs" .}}>
+      {{range .Options}}<button type="submit" role="checkbox" aria-checked="{{if .Checked}}true{{else}}false{{end}}"{{template "optattrs" .}}>{{.Label}}</button>{{end}}
+    </form>
+  {{else if eq .Kind 12}}
+    <form class="buttons"{{template "formattrs" .}}>
+      {{range .Options}}<button type="submit" class="btn{{if .Danger}} danger{{end}}{{if .AriaLabel}} icon{{end}}"{{template "optattrs" .}}>{{.Label}}</button>{{end}}
+    </form>
+  {{else if eq .Kind 2}}
+    {{if .Href}}<a class="btn" href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{if .Button}}{{.Button}}{{else}}{{.Label}}{{end}}</a>
+    {{else}}<form class="buttons"{{template "formattrs" .}}><input type="hidden" name="id" value="{{.ID}}">
+      <button type="submit" class="btn{{if .Danger}} danger{{else if not .Button}} primary{{end}}"{{if .Disabled}} disabled{{end}}>{{if .Button}}{{.Button}}{{else}}{{.Label}}{{end}}</button></form>{{end}}
+  {{else if eq .Kind 6}}
+    <form class="field"{{template "formattrs" .}}>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <select name="value" aria-label="{{.Label}}"{{if .Disabled}} disabled{{end}}>
+        {{$v := .Value}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      <button class="btn save" type="submit">{{.SubmitLabel}}</button>
+    </form>
+  {{else if eq .Kind 3}}
+    <span class="row-detail">{{.Label}}</span>
+  {{end}}
+{{end}}
+
+{{define "row"}}
+  {{if or (eq .Kind 0) (eq .Kind 1)}}
+    <div class="row{{if .Indent}} indent{{end}}{{if .Disabled}} disabled{{end}}">
+      <form class="row-form"{{template "formattrs" .}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <button class="switch-row" type="submit" role="{{if eq .Kind 1}}radio{{else}}switch{{end}}" aria-checked="{{if .Checked}}true{{else}}false{{end}}"
+                {{if .Group}}data-group="{{.Group}}"{{end}} {{if .Disabled}}disabled{{end}} {{if .Detail}}aria-describedby="note-{{.ID}}"{{end}}>
+          {{template "text" .}}<span class="{{if eq .Kind 1}}radio-mark{{else}}switch{{end}}" aria-hidden="true"></span>
+        </button>
+      </form>
+    </div>
+  {{else if eq .Kind 3}}
+    <div class="row text-row">{{.Label}}</div>
+  {{else if eq .Kind 5}}
+    <div class="row{{if .Indent}} indent{{end}}{{if .Disabled}} disabled{{end}}">
+      <label class="row-text" for="field-{{.ID}}"><span class="row-label">{{.Label}}</span>{{if .Detail}}<span class="row-detail" id="note-{{.ID}}">{{.Detail}}</span>{{end}}</label>
+      <form class="row-control field{{if .Button}} manual{{end}}"{{template "formattrs" .}}{{if .Button}} data-manual{{end}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input id="field-{{.ID}}" name="value" type="{{.InputType}}" value="{{.Value}}"
+               {{if .Min}}min="{{.Min}}"{{end}} {{if .Max}}max="{{.Max}}"{{end}}
+               {{if .Step}}step="{{.Step}}"{{end}} {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
+               {{if eq .InputType "text"}}autocomplete="off" spellcheck="false"{{end}}
+               {{if .Disabled}}disabled{{end}} {{if .Detail}}aria-describedby="note-{{.ID}}"{{end}}>
+        {{if .Unit}}<span class="unit">{{.Unit}}</span>{{end}}
+        <button class="btn save{{if .Button}} primary{{end}}" type="submit"{{if .Disabled}} disabled{{end}}>{{if .Button}}{{.Button}}{{else}}{{.SubmitLabel}}{{end}}</button>
+      </form>
+    </div>
+  {{else if eq .Kind 6}}
+    <div class="row{{if .Indent}} indent{{end}}{{if .Disabled}} disabled{{end}}">
+      <label class="row-text" for="field-{{.ID}}"><span class="row-label">{{.Label}}</span>{{if .Detail}}<span class="row-detail" id="note-{{.ID}}">{{.Detail}}</span>{{end}}</label>
+      <form class="row-control field"{{template "formattrs" .}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <select id="field-{{.ID}}" name="value"{{if .Disabled}} disabled{{end}}{{if .Detail}} aria-describedby="note-{{.ID}}"{{end}}>
+          {{$v := .Value}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+        <button class="btn save" type="submit"{{if .Disabled}} disabled{{end}}>{{.SubmitLabel}}</button>
+      </form>
+    </div>
+  {{else if eq .Kind 7}}
+    <div class="row">
+      <label class="row-text" for="field-{{.ID}}"><span class="row-label">{{.Label}}</span>{{if .Detail}}<span class="row-detail" id="note-{{.ID}}">{{.Detail}}</span>{{end}}</label>
+      <form class="row-control field color-field"{{template "formattrs" .}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input class="swatch" type="color" value="{{.Value}}" aria-label="{{.Label}}" tabindex="-1">
+        <input id="field-{{.ID}}" name="value" type="text" value="{{.Value}}" pattern="#[0-9A-Fa-f]{6}"
+               maxlength="7" spellcheck="false" autocomplete="off"{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}>
+        <button class="btn save" type="submit">{{.SubmitLabel}}</button>
+      </form>
+    </div>
+  {{else if eq .Kind 8}}
+    <div class="row">
+      <div class="status{{if .Warn}} warn{{end}}">
+        <span class="dot {{if .Warn}}warn{{else}}ok{{end}}" aria-hidden="true"></span>
+        <span class="row-text"><span class="row-label">{{.Label}}</span>{{if .Detail}}<span class="row-detail">{{.Detail}}</span>{{end}}{{range .Lines}}<span class="row-detail">{{.}}</span>{{end}}</span>
+      </div>
+    </div>
+  {{else if eq .Kind 9}}
+    <div class="previews"><figure class="preview-frame">
+      <div class="preview-bar {{.Group}}"><img class="preview" src="{{.Image}}" alt="{{.Label}}"></div>
+      <figcaption>{{.Label}}</figcaption></figure></div>
+  {{else if or (eq .Kind 10) (eq .Kind 11) (eq .Kind 12)}}
+    <div class="row{{if .Indent}} indent{{end}}{{if .Disabled}} disabled{{end}}">
+      {{if or .Label .Detail}}{{template "text" .}}{{end}}
+      <div class="row-control">{{template "control" .}}</div>
+    </div>
+  {{else if eq .Kind 2}}
+    {{if .Button}}
+    <div class="row{{if .Indent}} indent{{end}}">
+      {{template "text" .}}
+      <div class="row-control">{{template "control" .}}</div>
+    </div>
+    {{else if .Href}}
+    <div class="row"><a class="link-row" href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a></div>
+    {{else}}
+    <div class="row{{if .Indent}} indent{{end}}">
+      <form class="row-form"{{template "formattrs" .}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <button class="switch-row link-row{{if .Danger}} danger{{end}}" type="submit"{{if .Disabled}} disabled{{end}}>{{.Label}}</button>
+      </form>
+    </div>
+    {{end}}
+  {{end}}
+{{end}}
+
+{{define "tile"}}
+  {{if eq .Kind 4}}
+    <figure class="chart"{{if .Hover}} data-hover="{{.Hover}}" tabindex="0"{{end}}>
+      {{if .Label}}<figcaption>{{.Label}}</figcaption>{{end}}
+      {{.SVG}}
+      {{if .Detail}}<p class="chart-summary">{{.Detail}}</p>{{end}}
+    </figure>
+  {{else if eq .Kind 13}}
+    <article class="tile{{if .Warn}} warn{{end}}{{if .Disabled}} pending{{end}}"{{if .AccentLight}} style="--svc-l: {{.AccentLight}}; --svc-d: {{.AccentDark}}"{{end}}>
+      <div class="tile-head">
+        <span class="tile-name">{{.Label}}{{if .Value}}<small>{{.Value}}</small>{{end}}</span>
+        {{if .Big}}<span class="tile-big">{{.Big}}</span>{{end}}
+      </div>
+      {{if .Meters}}
+      <div class="meters">
+        {{range .Meters}}
+        <div class="meter {{.Level}}">
+          <div class="meter-top">
+            <span class="meter-label">{{.Label}}</span>
+            <span class="meter-value">{{.Text}}</span>
+            {{if .LevelText}}<span class="meter-level">{{.LevelText}}</span>{{end}}
+          </div>
+          <div class="meter-track" role="meter" aria-valuemin="0" aria-valuemax="100"{{if .Known}} aria-valuenow="{{printf "%.0f" .Percent}}"{{end}} aria-label="{{.Label}}">
+            <div class="meter-fill {{.Level}}" style="width: {{printf "%.1f" .Percent}}%"></div>
+          </div>
+          {{if .Note}}<div class="meter-note">{{.Note}}</div>{{end}}
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+      {{if .Lines}}<ul class="tile-lines">{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}
+      {{if .Detail}}<div class="tile-foot">{{.Detail}}</div>{{end}}
+    </article>
+  {{else if eq .Kind 3}}
+    <div class="empty card">{{.Label}}</div>
+  {{else}}
+    <div class="card">{{template "row" .}}</div>
+  {{end}}
 {{end}}

@@ -18,9 +18,10 @@ import (
 	"github.com/yutat23/usagebat/internal/model"
 )
 
-// Older Claude Code releases made /usage report the real limit percentages in
-// print mode. It runs with zero turns and zero tokens, so it remains a cheap
-// compatibility fallback when the newer local usage cache is unavailable.
+// /usage reports the real limit percentages in print mode (2.1.335 does; some
+// releases in between did not). It runs with zero turns and zero tokens, so it
+// is what a refresh the user asked for runs, and the fallback when the local
+// usage cache is missing or stale.
 //
 // Sample output (the `result` field of --output-format json):
 //
@@ -40,9 +41,32 @@ var usageLine = regexp.MustCompile(
 var resetPattern = regexp.MustCompile(
 	`^([A-Za-z]{3,})\s+(\d{1,2})\s+at\s+(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*(?:\(([^)]+)\))?$`)
 
+// quickFlags keep the CLI from doing work /usage does not need.
+//
+// --strict-mcp-config stops it from starting the user's MCP servers, which is
+// where most of the run went: on a measured machine /usage took 2.0s without
+// it and 1.1s with it. --no-session-persistence states outright that a
+// zero-turn run leaves no session behind.
+var quickFlags = []string{"--strict-mcp-config", "--no-session-persistence"}
+
 // runUsage executes the slash command and returns its rendered text.
+//
+// A CLI too old to know one of quickFlags refuses to start; it is then asked
+// again the way it always was, so the flags can only ever make a run faster.
 func runUsage(ctx context.Context, bin, configDir string) (string, error) {
-	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json")
+	out, err := execUsage(ctx, bin, configDir, quickFlags)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "unknown option") && ctx.Err() == nil {
+		out, err = execUsage(ctx, bin, configDir, nil)
+	}
+	if err != nil {
+		return "", err
+	}
+	return decodeUsageJSON(out)
+}
+
+func execUsage(ctx context.Context, bin, configDir string, extra []string) ([]byte, error) {
+	args := append([]string{"-p", "/usage", "--output-format", "json"}, extra...)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	hiddenprocess.Configure(cmd)
 	if configDir != "" {
 		cmd.Env = withClaudeConfigDir(os.Environ(), configDir)
@@ -54,12 +78,11 @@ func runUsage(ctx context.Context, bin, configDir string) (string, error) {
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			return "", fmt.Errorf("%s: %s", err, strings.TrimSpace(string(ee.Stderr)))
+			return nil, fmt.Errorf("%s: %s", err, strings.TrimSpace(string(ee.Stderr)))
 		}
-		return "", err
+		return nil, err
 	}
-
-	return decodeUsageJSON(out)
+	return out, nil
 }
 
 func decodeUsageJSON(out []byte) (string, error) {

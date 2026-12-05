@@ -103,7 +103,7 @@ func TestJapaneseMenuIncludesBankedReset(t *testing.T) {
 		}}},
 	}}}
 	menu := buildMenu(cfg, snap, now, i18n.New("ja"))
-	wants := []string{"Banked reset  1回利用可能 · あと10日に期限切れ", "banked resetの期限切れ通知", "今すぐ更新"}
+	wants := []string{"Banked reset  1回利用可能 · あと10日に期限切れ", "Codexのbanked reset期限切れ通知", "今すぐ更新"}
 	for _, want := range wants {
 		found := false
 		for _, item := range menu {
