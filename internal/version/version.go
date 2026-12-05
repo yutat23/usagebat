@@ -20,3 +20,9 @@ func String() string {
 	}
 	return "dev"
 }
+
+// Released reports whether this build carries a release number: one built
+// by the release workflow or installed with go install at a version.
+func Released() bool {
+	return String() != "dev"
+}

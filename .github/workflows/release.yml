@@ -43,6 +43,13 @@ jobs:
       - name: Test and package all platforms
         shell: bash
         run: ./scripts/build-release.sh "${RELEASE_TAG#v}"
+      # The app installs an update only if this signature checks against the
+      # key built into it, so an unsigned release must not be published.
+      - name: Sign the checksum list
+        env:
+          USAGEBAT_SIGNING_KEY: ${{ secrets.USAGEBAT_SIGNING_KEY }}
+        shell: bash
+        run: go run ./scripts/release-sign sign "dist/${RELEASE_TAG}/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: release-assets
@@ -73,6 +80,7 @@ jobs:
           test -s "usagebat_${version}_windows_amd64.zip"
           test -s "usagebat_${version}_windows_arm64.zip"
           sha256sum --check --strict SHA256SUMS.txt
+          test -s SHA256SUMS.txt.sig
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,4 +105,5 @@ jobs:
             "dist/usagebat_${version}_macOS_universal.zip" \
             "dist/usagebat_${version}_windows_amd64.zip" \
             "dist/usagebat_${version}_windows_arm64.zip" \
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt \
+            dist/SHA256SUMS.txt.sig

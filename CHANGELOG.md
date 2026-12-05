@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- usagebat can update itself. When the update check finds a newer release, the tray menu and the settings page offer to install it. Clicking that downloads the release from GitHub, verifies it, replaces the running copy and restarts usagebat; nothing happens until you click. A release is installed only if its checksum list carries a valid Ed25519 signature from the release workflow's key and the archive matches the list. On macOS, the new app's code signature must also verify. Copies built from source without a version link to the release page instead.
+- Releases now include `SHA256SUMS.txt.sig`, the signature the updater checks.
+
 ## 0.7.1 — 2026-12-05
 
 - `usagebat status` prints how much is left on every account, as text or with `--json`, so that scripts and coding agents can check their headroom without running each CLI themselves. It asks the running app over a local socket. When the app is not running, it falls back to the report the app last saved, then to reading the services itself. `--refresh` reads every service again first.

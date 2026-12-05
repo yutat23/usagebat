@@ -186,6 +186,15 @@ var messages = map[string][2]string{
 	"updateNotChecked":               {"Not checked yet", "まだ確認していません"},
 	"checkNow":                       {"Check now", "今すぐ確認"},
 	"checked":                        {"Checked", "確認しました"},
+	"updateNow":                      {"Update now…", "今すぐアップデート…"},
+	"updateInstallDetail":            {"Downloads the release from GitHub, checks its signature, replaces this copy and restarts usagebat.", "GitHubからリリースをダウンロードし、署名を確認してから入れ替え、usagebatを再起動します。"},
+	"confirmUpdate":                  {"Install usagebat %s and restart?", "usagebat %s をインストールして再起動しますか？"},
+	"updateStarted":                  {"Updating…", "アップデート中…"},
+	"updateInstalling":               {"Installing the update…", "アップデートをインストール中…"},
+	"updateInstallingDetail":         {"usagebat restarts by itself when it is done.", "完了するとusagebatが自動で再起動します。"},
+	"updateFailed":                   {"The update could not be installed", "アップデートをインストールできませんでした"},
+	"updateManualDetail":             {"This copy was not installed from a release, so it cannot update itself.", "このusagebatはリリース版からインストールされていないため、自動ではアップデートできません。"},
+	"releaseNotes":                   {"Release notes", "リリースノート"},
 	"iconPreview":                    {"Icon preview", "アイコンのプレビュー"},
 	"resetColors":                    {"Restore the default colours", "既定の配色に戻す"},
 	"confirmResetColors":             {"Restore the default %s?", "%sを既定に戻しますか？"},
@@ -478,12 +487,20 @@ func (p Printer) Days(n int) string {
 	return fmt.Sprintf("%d days", n)
 }
 
-// UpdateAvailable labels the row that opens a newer release.
+// UpdateAvailable says a newer release exists.
 func (p Printer) UpdateAvailable(version string) string {
 	if p.Japanese() {
-		return fmt.Sprintf("バージョン %s があります…", version)
+		return fmt.Sprintf("バージョン %s があります", version)
 	}
-	return fmt.Sprintf("Version %s available…", version)
+	return fmt.Sprintf("Version %s available", version)
+}
+
+// UpdateTo labels the menu item that installs a newer release.
+func (p Printer) UpdateTo(version string) string {
+	if p.Japanese() {
+		return fmt.Sprintf("usagebat %s にアップデート…", version)
+	}
+	return fmt.Sprintf("Update to usagebat %s…", version)
 }
 
 func (p Printer) TranslateNote(note string) string {

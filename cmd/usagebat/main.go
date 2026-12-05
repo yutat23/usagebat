@@ -32,6 +32,7 @@ import (
 	"github.com/yutat23/usagebat/internal/provider/codex"
 	"github.com/yutat23/usagebat/internal/provider/cursor"
 	"github.com/yutat23/usagebat/internal/render"
+	"github.com/yutat23/usagebat/internal/selfupdate"
 	"github.com/yutat23/usagebat/internal/tray"
 	"github.com/yutat23/usagebat/internal/update"
 	"github.com/yutat23/usagebat/internal/version"
@@ -70,6 +71,8 @@ type app struct {
 	recorder *history.Recorder
 	updates  *update.Checker
 	latest   atomic.Pointer[update.Release]
+	// updater installs the release latest names, when the user asks.
+	updater installer
 
 	// authoritative asks the next collection to fetch live figures rather than
 	// whatever each provider has cached. Click handlers run on their own
@@ -101,6 +104,7 @@ func main() {
 		"send one notification through the real path, print diagnostics, and exit")
 	foreground := flag.Bool("foreground", false, "run in the foreground and keep the terminal attached")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	waitPID := flag.Int("wait-pid", 0, "wait for this process to exit before starting (used when updating)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(),
 			"Usage: usagebat [options]\n       usagebat status [options] [service...]\n       usagebat install-app\n\n")
@@ -143,6 +147,12 @@ func main() {
 		fmt.Println("usagebat started in the background")
 		return
 	}
+	if *waitPID > 0 {
+		// The copy this update replaced is still shutting down, and it holds
+		// the control socket until it has.
+		selfupdate.WaitForExit(*waitPID, 30*time.Second)
+	}
+	selfupdate.CleanupOld()
 	cfg, err := config.Load()
 	if err != nil {
 		// A broken config must not keep the app off the menu bar; defaults apply.
@@ -450,7 +460,7 @@ func (a *app) show(cfg *config.Config, snap *model.Snapshot, now time.Time, p i1
 	a.snap.Store(snap)
 	a.backend.SetIcon(a.renderIcon(cfg, snap))
 	a.backend.SetTooltip(tooltip(snap, now, p))
-	a.backend.SetMenu(buildMenu(cfg, snap, now, p))
+	a.backend.SetMenu(a.menu(cfg, snap, now, p))
 }
 
 // noteSleep spots the gap a suspended machine leaves in the refresh loop.
@@ -979,6 +989,10 @@ func (a *app) perform(id string) error {
 	case id == idQuit:
 		a.backend.Quit()
 		return nil
+	case id == idInstallUpdate:
+		return a.startInstall()
+	case id == idUpdatePage:
+		return a.openUpdatePage()
 	case id == idRefresh:
 		// A refresh somebody asked for is worth going to the service for; the
 		// scheduled ones stay cheap.

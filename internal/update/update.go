@@ -1,8 +1,8 @@
 // Package update asks GitHub whether a newer usagebat release exists.
 //
-// This is the only outbound network request usagebat makes, so it stays off
-// until the user turns it on, it never reports anything about the machine it
-// runs on, and it only ever reads a release number.
+// It stays off until the user turns it on, it never reports anything about
+// the machine it runs on, and it only ever reads a release number. Installing
+// a release it found is a separate step the user starts; see selfupdate.
 package update
 
 import (
