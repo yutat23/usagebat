@@ -560,3 +560,64 @@ func TestTilesDrawTheirMeters(t *testing.T) {
 		}
 	}
 }
+
+// A chart that can be enlarged says so, and the server draws its large copy
+// on request: alone, behind the same session, and only for a chart it knows.
+func TestChartsCanBeEnlarged(t *testing.T) {
+	s := &Server{
+		Render: func() Page {
+			return Page{CloseLabel: "Close", Sections: []Section{{Grid: true, Rows: []Row{{
+				Label: "Codex · 5h", Kind: KindChart, Zoom: "remaining:5h:codex", ZoomLabel: "Enlarge Codex · 5h",
+			}}}}}
+		},
+		RenderChart: func(id string) (Row, bool) {
+			if id != "remaining:5h:codex" {
+				return Row{}, false
+			}
+			return Row{Label: "Codex · 5h", Kind: KindChart, SVG: "<svg viewBox=\"0 0 880 320\"></svg>",
+				Hover: `{"k":"line","pts":[]}`}, true
+		},
+	}
+	t.Cleanup(func() { s.Close() })
+	raw, err := s.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	base := "http://" + s.Addr()
+
+	resp, err := plain.Get(base + "/chart?id=remaining:5h:codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status without a session = %d, want 403", resp.StatusCode)
+	}
+
+	client := &http.Client{Jar: &cookieJar{}, CheckRedirect: plain.CheckRedirect}
+	client.Get(raw)
+	page := get(t, client, base+"/")
+	for _, want := range []string{
+		`class="chart zoomable"`, `data-zoom="remaining:5h:codex"`,
+		`aria-label="Enlarge Codex · 5h"`, `data-close-label="Close"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page is missing %s", want)
+		}
+	}
+
+	large := get(t, client, base+"/chart?id=remaining:5h:codex")
+	if !strings.HasPrefix(large, `<figure class="chart zoomed"`) || !strings.Contains(large, `viewBox="0 0 880 320"`) ||
+		strings.Contains(large, "<html") {
+		t.Errorf("enlarged chart = %q, want the figure alone", large)
+	}
+	resp, err = client.Get(base + "/chart?id=nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown chart status = %d, want 404", resp.StatusCode)
+	}
+}

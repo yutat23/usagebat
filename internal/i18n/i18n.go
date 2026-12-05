@@ -266,6 +266,8 @@ var messages = map[string][2]string{
 	"open":                        {"Open", "開く"},
 	"refreshButton":               {"Refresh", "更新"},
 	"nothingCollected":            {"No service is being read yet.", "まだ取得しているサービスがありません。"},
+	"chartEnlarge":                {"Enlarge %s", "%sを拡大"},
+	"close":                       {"Close", "閉じる"},
 	"chartPeriods":                {"Periods", "期間"},
 	"rangeDetail":                 {"%d–%d", "%d〜%d"},
 	"unitSeconds":                 {"sec", "秒"},

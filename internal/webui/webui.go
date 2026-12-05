@@ -158,6 +158,10 @@ type Row struct {
 	// #RRGGBB from the user's palette.
 	AccentLight string
 	AccentDark  string
+	// Zoom names a chart's enlarged version, which RenderChart draws when the
+	// chart is clicked; ZoomLabel says so to anyone who cannot see the chart.
+	Zoom      string
+	ZoomLabel string
 }
 
 // Section is a titled block of rows.
@@ -249,6 +253,8 @@ type Page struct {
 	SaveErrorLabel string
 	// SessionEndedLabel explains a page whose server has gone away.
 	SessionEndedLabel string
+	// CloseLabel names the button that closes an enlarged chart.
+	CloseLabel string
 	// Lang is the page's language, for the html element.
 	Lang     string
 	Sections []Section
@@ -344,6 +350,10 @@ type Server struct {
 	// Activate applies the row the user clicked and returns once the change is
 	// saved, so the redirect that follows renders the new state.
 	Activate func(id, value string) error
+	// RenderChart draws one chart large, by the Zoom of its row. Nil, or no
+	// such chart, means charts cannot be enlarged. The row's Group names the
+	// kind of chart, which the dialog may size differently.
+	RenderChart func(id string) (Row, bool)
 	// IdleTimeout stops the listener after this long with no requests. Zero
 	// picks a sensible default.
 	IdleTimeout time.Duration
@@ -553,6 +563,21 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		io.WriteString(w, appJS)
+	})
+	mux.HandleFunc("/chart", func(w http.ResponseWriter, r *http.Request) {
+		if !s.authorize(w, r) {
+			return
+		}
+		if s.RenderChart == nil {
+			http.NotFound(w, r)
+			return
+		}
+		row, ok := s.RenderChart(r.URL.Query().Get("id"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		s.renderChart(w, row)
 	})
 	mux.HandleFunc("/apply", func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorize(w, r) {

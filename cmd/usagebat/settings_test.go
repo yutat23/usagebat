@@ -715,3 +715,32 @@ func TestContrastRatio(t *testing.T) {
 		t.Errorf("same colour = %.2f, want 1", got)
 	}
 }
+
+// Every chart on the overview can be drawn again large, from the id it
+// carries, on a bigger canvas than the grid's.
+func TestEveryChartCanBeEnlarged(t *testing.T) {
+	a := recordedApp(t)
+	n := 0
+	for _, row := range allRows(a.settingsPage()) {
+		if row.Kind != webui.KindChart {
+			continue
+		}
+		n++
+		if row.Zoom == "" || row.ZoomLabel == "" {
+			t.Errorf("chart %q cannot be enlarged", row.Label)
+			continue
+		}
+		large, ok := a.zoomChart(row.Zoom)
+		// The heatmap has a fixed grid; only the others are redrawn larger.
+		redrawn := large.SVG != row.SVG || strings.HasPrefix(row.Zoom, chartActivity+":")
+		if !ok || !strings.HasSuffix(large.Label, " · "+row.Label) || !redrawn || large.Hover == "" {
+			t.Errorf("enlarged %q = %v, %+v", row.Zoom, ok, large.Label)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no charts on the page")
+	}
+	if _, ok := a.zoomChart("remaining:5h:nobody"); ok {
+		t.Error("drew a chart that is not on the page")
+	}
+}

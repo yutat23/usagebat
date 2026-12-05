@@ -194,6 +194,7 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 		SavedLabel:        p.T("saved"),
 		SaveErrorLabel:    p.T("saveFailed"),
 		SessionEndedLabel: p.T("sessionEnded"),
+		CloseLabel:        p.T("close"),
 		Lang:              p.Language(),
 		Footer:            p.T("viewOnGitHub"),
 		FooterHref:        homepageURL,

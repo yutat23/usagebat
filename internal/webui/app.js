@@ -419,6 +419,103 @@
     for (var i = 0; i < figures.length; i++) {
       bindChart(figures[i], tip);
     }
+    var zoomable = document.querySelectorAll("figure.chart[data-zoom]");
+    for (var z = 0; z < zoomable.length; z++) {
+      bindZoom(zoomable[z]);
+    }
+  }
+
+  // Clicking a chart, or pressing Enter on it, opens it large. The large copy
+  // is drawn by the server on a bigger canvas rather than scaled up, so its
+  // lines gain detail while its labels keep their size.
+  function bindZoom(figure) {
+    // The charts survive a light reload, and are bound again after it.
+    if (figure._zoomBound) return;
+    figure._zoomBound = true;
+    figure.addEventListener("click", function () { openZoom(figure); });
+    figure.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        openZoom(figure);
+      }
+    });
+  }
+
+  function zoomDialog() {
+    var dialog = document.getElementById("zoom");
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.id = "zoom";
+    dialog.className = "zoom";
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "zoom-close";
+    close.textContent = "\u00d7";
+    close.setAttribute("aria-label", label("close"));
+    close.addEventListener("click", function () { dialog.close(); });
+    var body = document.createElement("div");
+    body.className = "zoom-body";
+    dialog.appendChild(close);
+    dialog.appendChild(body);
+    // A click on the backdrop lands on the dialog itself.
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", function () {
+      var tip = document.getElementById("chart-tip");
+      if (tip) {
+        tip.hidden = true;
+        document.body.appendChild(tip);
+      }
+      body.textContent = "";
+      if (dialog._opener && document.body.contains(dialog._opener)) dialog._opener.focus();
+    });
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  function openZoom(figure) {
+    var id = figure.getAttribute("data-zoom");
+    var dialog = zoomDialog();
+    if (!id || dialog.open) return;
+    var body = dialog.querySelector(".zoom-body");
+    var tip = document.getElementById("chart-tip");
+    // The dialog sits above everything else on the page, so the readout has
+    // to move inside it to be seen.
+    if (tip) {
+      tip.hidden = true;
+      dialog.appendChild(tip);
+    }
+    dialog._opener = figure;
+    body.textContent = "";
+    var wait = document.createElement("div");
+    wait.className = "zoom-wait";
+    wait.textContent = "\u2026";
+    body.appendChild(wait);
+    dialog.showModal();
+
+    fetch("/chart?id=" + encodeURIComponent(id), { credentials: "same-origin" })
+      .then(function (response) {
+        if (response.status === 401 || response.status === 403) {
+          var e = new Error(response.status);
+          e.sessionEnded = true;
+          throw e;
+        }
+        if (!response.ok) throw new Error(response.status);
+        return response.text();
+      })
+      .then(function (html) {
+        var large = new DOMParser().parseFromString(html, "text/html").querySelector("figure.chart");
+        if (!large || !dialog.open) return;
+        body.textContent = "";
+        body.appendChild(large);
+        if (tip && large.hasAttribute("data-hover")) bindChart(large, tip);
+        large.focus({ preventScroll: true });
+      })
+      .catch(function (error) {
+        dialog.close();
+        if (error && error.sessionEnded) showStatus(label("session-ended"), true);
+      });
   }
 
   function bindChart(figure, tip) {
