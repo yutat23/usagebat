@@ -81,6 +81,10 @@ type app struct {
 
 	refresh chan struct{}
 	snap    atomic.Pointer[model.Snapshot]
+	// collections counts finished collections. snap also changes when a slow
+	// collection shows its partial results, so a caller waiting for a refresh
+	// to complete watches this instead.
+	collections atomic.Uint64
 }
 
 func main() {
@@ -180,10 +184,7 @@ func shouldDetach(foreground, oneShot, interactive bool) bool {
 // screenshotted, and so users can see what the app is reading.
 func (a *app) dumpOnce(path string) error {
 	now := time.Now()
-	snap := &model.Snapshot{UpdatedAt: now}
-	for _, p := range a.providers {
-		snap.Sources = append(snap.Sources, p.Collect(now))
-	}
+	snap := &model.Snapshot{UpdatedAt: now, Sources: collectSources(a.providers, now, nil, nil)}
 	snap.AggregateSources(model.AllWindows, a.cfg.EnabledDisplaySources())
 
 	p := i18n.New(a.cfg.LanguageSetting())
@@ -315,8 +316,10 @@ func (a *app) requestRefresh() {
 // update collects from every provider and pushes fresh artwork and menu.
 func (a *app) update() {
 	// Providers keep unsynchronised incremental-read state and are only ever
-	// touched here, so taking them under the lock and collecting outside it is
-	// safe — and it keeps the lock off the subprocesses providers may run.
+	// touched from here (collectSources gives each one a goroutine of its own
+	// and waits for all of them), so taking them under the lock and collecting
+	// outside it is safe — and it keeps the lock off the subprocesses providers
+	// may run.
 	a.mu.Lock()
 	a.reloadConfigIfChanged()
 	cfg, providers := a.cfg, a.providers
@@ -335,20 +338,21 @@ func (a *app) update() {
 	}
 
 	now := time.Now()
-	snap := &model.Snapshot{UpdatedAt: now}
-	for _, p := range providers {
-		snap.Sources = append(snap.Sources, p.Collect(now))
-	}
-	snap.AggregateSources(model.AllWindows, cfg.EnabledDisplaySources())
-	a.snap.Store(snap)
 	p := i18n.New(cfg.LanguageSetting())
+	// A slow provider (agy takes seconds) must not hold back the figures the
+	// others have already returned. Only the finished snapshot is recorded and
+	// notified on; the partial ones are just drawn.
+	sources := collectSources(providers, now, sourcesByID(a.snap.Load()),
+		func(partial []model.SourceStatus) {
+			a.show(cfg, &model.Snapshot{UpdatedAt: now, Sources: partial}, now, p)
+		})
+	snap := &model.Snapshot{UpdatedAt: now, Sources: sources}
+	a.show(cfg, snap, now, p)
+	a.collections.Add(1)
 
 	a.recordHistory(cfg, snap, now)
 	a.startUpdateCheck(cfg, now)
 
-	a.backend.SetIcon(a.renderIcon(cfg, snap))
-	a.backend.SetTooltip(tooltip(snap, now, p))
-	a.backend.SetMenu(buildMenu(cfg, snap, now, p))
 	if a.notifier == nil || a.notificationsUnavailable {
 		return
 	}
@@ -429,6 +433,15 @@ func watchedGauges(cfg *config.Config, snap *model.Snapshot, p i18n.Printer) []n
 // sleepGap is how far past due a refresh has to be before the machine is
 // assumed to have been asleep rather than merely busy.
 const sleepGap = 2 * time.Minute
+
+// show publishes a snapshot to the tray and to the settings screen.
+func (a *app) show(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) {
+	snap.AggregateSources(model.AllWindows, cfg.EnabledDisplaySources())
+	a.snap.Store(snap)
+	a.backend.SetIcon(a.renderIcon(cfg, snap))
+	a.backend.SetTooltip(tooltip(snap, now, p))
+	a.backend.SetMenu(buildMenu(cfg, snap, now, p))
+}
 
 // noteSleep spots the gap a suspended machine leaves in the refresh loop.
 //

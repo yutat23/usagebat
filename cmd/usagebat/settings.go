@@ -137,15 +137,15 @@ func (a *app) applyEditableChange(change func(*config.Config) error) error {
 const refreshWait = 30 * time.Second
 
 // refreshAndWait asks the update loop for a collection and waits for it to
-// land. Providers are only ever touched on that goroutine, so this cannot
-// simply collect here; it watches for the snapshot to be replaced instead.
+// land. Providers are only ever touched by that loop, so this cannot simply
+// collect here; it watches for the loop to finish a collection instead.
 func (a *app) refreshAndWait() {
-	before := a.snap.Load()
+	before := a.collections.Load()
 	a.onClick(idRefresh)
 
 	deadline := time.Now().Add(refreshWait)
 	for time.Now().Before(deadline) {
-		if a.snap.Load() != before {
+		if a.collections.Load() != before {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)

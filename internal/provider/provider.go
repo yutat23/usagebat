@@ -9,8 +9,12 @@ import (
 
 // Provider collects the current usage state for one tool.
 //
-// Implementations are called from a single goroutine on a timer and may keep
-// caches between calls; they must not block for long.
+// Collect is never called concurrently with itself or RequestAuthoritative
+// on the same provider, so implementations may keep unsynchronised caches
+// between calls. Different providers are collected in parallel, and a call may
+// run on a different goroutine each time. A provider must not share mutable
+// state with another one, and should still not block for long: the refresh
+// waits for its slowest provider.
 type Provider interface {
 	// ID is a stable provider or profile identifier.
 	ID() string

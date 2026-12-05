@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Refreshes now ask every service at once instead of one after another, so a refresh takes as long as the slowest service rather than all of them combined, and the figures that are ready are shown while a slow one is still answering.
+
 ## 0.6.3 — 2026-11-27
 
 - Added Antigravity CLI support for Gemini quota and reset times.
