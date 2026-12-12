@@ -21,6 +21,8 @@ import (
 type Event struct {
 	Title, Body string
 	key         string
+	watch       string
+	watchedAt   int64
 	thresholds  []int
 	// windowResetsAt is the accounting window a limit warning belongs to. It is
 	// zero for banked-reset events, which are keyed on the credit instead.
@@ -36,6 +38,7 @@ type stateEntry struct {
 }
 
 type stateFile struct {
+	Watches map[string]int64      `json:"watches,omitempty"`
 	Version int                   `json:"version"`
 	Sent    map[string]stateEntry `json:"sent"`
 }
@@ -163,6 +166,9 @@ func contains(values []int, want int) bool {
 func (e *Engine) Mark(event Event, now time.Time) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if event.watch != "" && e.state.Watches[event.watch] == event.watchedAt {
+		delete(e.state.Watches, event.watch)
+	}
 	entry := e.state.Sent[event.key]
 	for _, threshold := range event.thresholds {
 		if !contains(entry.Thresholds, threshold) {

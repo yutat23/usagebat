@@ -87,6 +87,7 @@ func (p *Provider) Collect(now time.Time) model.SourceStatus {
 		return st
 	}
 
+	st.UpdatedAt = p.lastAt
 	notes := []string{}
 	if fresh {
 		notes = append(notes, "live via Cursor")

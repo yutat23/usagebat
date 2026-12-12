@@ -35,15 +35,28 @@ Windows tray icons have a fixed square shape. With the default `stack` layout, o
 - Notifies once at 7 days and 24 hours before a banked reset expires
 - Follows the OS language or can be fixed to English or Japanese
 
+## Planning a session in 0.8.0
+
+Left-click the battery for a quick view. Weekly reset dates, weekdays, local times and countdowns appear beside each account. A missing deadline stays unknown. Choose an account, pin the floating widget or open the dashboard. macOS uses a popover and a floating panel. Windows uses Edge app windows and falls back to a normal browser tab without pinning when Edge is unavailable.
+
+- Under **Settings → Icon → Quick view** or dashboard **Preferences**, choose **Focus on one** (default) or **Compare all**. In the comparison list, click an account name to expand forecast details and recovery alerts.
+- Pick a duration to check every reported limit. Estimates require at least three distinct readings spanning 20–35 minutes in one reset period and a measurable drop. Old history still works in charts. The battery continues to show service readings.
+- Choose working days, Classic Pixel, Minimal, Compact or Retro LCD under **Preferences**. The bat reacts to refreshes, resets, clicks and the calendar independently of your balance.
+- **Resets** can send a one-time notification once a new window has positive quota. Optional alerts cover projected depletion within 30 minutes, a ten-point weekly pacing gap and spikes in consumption. OS notification permission is required.
+- **Work** records account-wide readings when a task starts and ends, including concurrent activity. Up to 200 tasks persist in `work.json` beside the config. Clear them separately in Work.
+- **Activity** scans the last seven days of local Codex and Claude Code logs on request. Group token counts by project, session, agent, model, speed/tier or hour. Unreported metadata stays unknown.
+- **Reports** replays up to 30 days, shows nearby activity after a scan and compares the last two seven-day periods. Review observed lows before reconsidering a plan. Gaps and prices are excluded.
+- Export a computer's account IDs, windows, timestamps and balances to JSON. Import the file on another computer and select the matching account to fill gaps for this tab only. No recorded data is overwritten.
+
 ## Download
 
-Download the appropriate file from the latest GitHub release:
+Check [GitHub Releases](https://github.com/yutat23/usagebat/releases/latest) for the latest published release. A local 0.8.0 build produces these filenames.
 
 | Platform | Release file |
 |---|---|
-| macOS, Apple Silicon or Intel | `usagebat_0.7.3_macOS_universal.zip` |
-| Windows on an Intel or AMD processor | `usagebat_0.7.3_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.7.3_windows_arm64.zip` |
+| macOS, Apple Silicon or Intel | `usagebat_0.8.0_macOS_universal.zip` |
+| Windows on an Intel or AMD processor | `usagebat_0.8.0_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.8.0_windows_arm64.zip` |
 
 Most Windows computers need the `amd64` build. Use `arm64` only for a Windows on ARM device.
 
@@ -60,7 +73,7 @@ At least one supported CLI must be installed and signed in:
 2. Move `usagebat.app` to `/Applications`.
 3. Open it. usagebat has no Dock icon; look for its battery in the menu bar.
 
-The v0.7.3 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
+The v0.8.0 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
 
 ### Windows
 
@@ -68,11 +81,11 @@ The v0.7.3 build is not notarized. If macOS blocks the first launch, Control-cli
 2. Run `usagebat.exe`.
 3. Look for its battery in the system tray. It may initially be inside the hidden-icons menu.
 
-The v0.7.3 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
+The v0.8.0 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
 
 ## Using the tray menu
 
-Click the menu-bar item on macOS, or right-click the tray icon on Windows. The menu lets you:
+Right-click the battery on either platform. Control-click also works on macOS. The menu lets you:
 
 - inspect every reported limit and its reset time;
 - refresh immediately;
@@ -130,7 +143,7 @@ The cache is used directly while fresh. After 15 minutes, or when a cached reset
 
 It can also ask `claude -p "/usage" --output-format json` directly, which is what **Refresh now** does: the cache is only as fresh as the last time Claude Code itself talked to the service, and a refresh you asked for is worth a live reading.
 
-Every percentage comes from the service. A window it does not report is shown as `?` rather than guessed at, and usagebat does not invent a monthly Claude limit. The per-response token tallies in `~/.claude/projects` are still read, but only to report how many tokens went through each window.
+Every percentage comes from the service. A window it does not report is shown as `?` rather than guessed at, and usagebat does not invent a monthly Claude limit. The per-response token tallies in `~/.claude/projects` supply window totals and on-demand activity analysis.
 
 ### Cursor
 
@@ -180,7 +193,7 @@ usagebat status --refresh       # read every service again first
 ```
 
 ```text
-usagebat 0.7.3 · as of 2026-12-05 16:20 +09:00 (just now)
+usagebat 0.8.0 · as of 2026-12-05 16:20 +09:00 (just now)
 
 Claude Code [claude-code]
   5h       100% left
@@ -210,6 +223,19 @@ The command answers in one of three ways, and `origin` says which:
 The command exits with status 1 when it cannot produce a report, or when no account matches the services asked for.
 
 On macOS the command is the app's own binary, `~/Applications/usagebat.app/Contents/MacOS/usagebat`, or `usagebat` if you installed it with `go install`.
+
+### Planning, shell prompts and MCP
+
+```sh
+usagebat recommend --duration 2h
+usagebat recommend --duration 45m --json codex
+usagebat prompt claude codex
+usagebat mcp
+```
+
+The default is two hours. Durations range from 1 minute to 24 hours. A recommendation is `fits` if all reported limits cover the duration at recent rates, `short` if one may run out, and `unknown` if evidence is missing or a reset intervenes. No account changes are made.
+
+Run the tray first. Both the one-line prompt and the read-only MCP server use cached reports. The prompt is silent without recent data. For [MCP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports), use the executable as the stdio command with arguments `["mcp"]`. The client receives account IDs and quota information via `usagebat_status` and `usagebat_recommend` (optional integer `minutes`).
 
 ## Configuration
 
@@ -333,7 +359,7 @@ Copies built from source without a version cannot replace themselves; for those 
 
 ## Privacy
 
-usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Notification state stores only a shortened hash of the profile, reset ID, and expiry—not the raw reset ID. The latest figures are also kept in `status.json` beside the config file, readable only by you, for `usagebat status`. The socket it answers on is local to this machine and accepts no connections from the network. The update check, which is off until you turn it on, reads only the latest release number from GitHub; an update downloads only release files from GitHub, and only when you click it.
+usagebat has no analytics service and does not upload your transcripts or credentials. It reads local CLI state, asks the installed Codex CLI for account limit data, and — only when a Cursor credential exists — asks Cursor's dashboard API for your own plan usage. That Cursor token is read from the OS credential store, sent to Cursor's host alone, and never written to disk by usagebat. Authentication remains managed by Claude Code, Codex, and Cursor. Banked-reset deduplication uses a shortened hash. Recovery subscriptions and planner alerts store account IDs, windows and times. The latest figures are also kept in `status.json` beside the config file, readable only by you, for `usagebat status`. The socket it answers on is local to this machine and accepts no connections from the network. The update check, which is off until you turn it on, reads only the latest release number from GitHub; an update downloads only release files from GitHub, and only when you click it.
 
 ## Troubleshooting
 
@@ -365,10 +391,10 @@ Go 1.25 or newer is required.
 
 ### Install with Go
 
-You can install the command directly from the tagged source:
+Run `make build` on macOS to build the current checkout as `build/usagebat`. The following command installs the latest published module instead.
 
 ```sh
-go install github.com/yutat23/usagebat/cmd/usagebat@v0.7.3
+go install github.com/yutat23/usagebat/cmd/usagebat@latest
 ```
 
 The binary is normally written to `~/go/bin` on macOS or `%USERPROFILE%\go\bin` on Windows. This route is intended for developers:

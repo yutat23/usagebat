@@ -1,12 +1,15 @@
 #import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
 #import <UserNotifications/UserNotifications.h>
 
 #include "tray_darwin.h"
 #include "_cgo_export.h"
 
-@interface UBDelegate : NSObject <NSApplicationDelegate>
+@interface UBDelegate : NSObject <NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate>
 @property(strong) NSStatusItem *item;
 @property(strong) NSMenu *menu;
+@property(strong) NSPopover *popup;
+@property(strong) NSPanel *widget;
 @end
 
 static UBDelegate *gDelegate = nil;
@@ -20,7 +23,9 @@ static UBDelegate *gDelegate = nil;
   // Rows are enabled explicitly; AppKit's automatic enabling would grey out
   // every item because they have no responder-chain target.
   [self.menu setAutoenablesItems:NO];
-  self.item.menu = self.menu;
+  self.item.button.target = self;
+  self.item.button.action = @selector(openTray:);
+  [self.item.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
   self.item.button.imagePosition = NSImageOnly;
 
   // The Go side owns all state. Polling from the main thread means every
@@ -34,6 +39,26 @@ static UBDelegate *gDelegate = nil;
   ubReady();
 }
 
+- (void)openTray:(NSStatusBarButton *)button {
+  NSEvent *event = NSApp.currentEvent;
+  if (event.type == NSEventTypeRightMouseUp || (event.modifierFlags & NSEventModifierFlagControl)) {
+    [self.popup close];
+    [self.menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSMinY(button.bounds)) inView:button];
+  } else if (self.popup.shown) {
+    [self.popup close];
+  } else {
+    ubMenuClicked(0);
+  }
+}
+
+- (void)popoverDidClose:(NSNotification *)note {
+  if (note.object == self.popup) self.popup = nil;
+}
+
+- (void)windowWillClose:(NSNotification *)note {
+  if (note.object == self.widget) self.widget = nil;
+}
+
 - (void)tick:(NSTimer *)timer {
   ubTick();
 }
@@ -43,6 +68,53 @@ static UBDelegate *gDelegate = nil;
 }
 
 @end
+
+// Keep the two web views isolated from Safari and release them on close.
+void ubOpenPanel(const char *url, int widget) {
+  NSString *target = [NSString stringWithUTF8String:url];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (widget && gDelegate.widget) {
+      [gDelegate.widget orderFrontRegardless];
+      return;
+    }
+    if (!widget && gDelegate.popup.shown) return;
+    NSSize size = widget ? NSMakeSize(350, 385) : NSMakeSize(404, 605);
+    NSRect frame = NSMakeRect(0, 0, size.width, size.height);
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    WKWebView *view = [[WKWebView alloc] initWithFrame:frame configuration:config];
+    [view loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:target]]];
+    if (widget) {
+      NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
+          styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
+          backing:NSBackingStoreBuffered defer:NO];
+      panel.title = @"usagebat";
+      panel.releasedWhenClosed = NO;
+      panel.floatingPanel = YES;
+      panel.hidesOnDeactivate = NO;
+      panel.level = NSFloatingWindowLevel;
+      panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+      panel.contentMinSize = NSMakeSize(250, 120);
+      panel.contentView = view;
+      panel.delegate = gDelegate;
+      gDelegate.widget = panel;
+      [panel center];
+      [panel setFrameAutosaveName:@"usagebat-widget"];
+      [panel orderFrontRegardless];
+    } else {
+      NSViewController *controller = [NSViewController new];
+      controller.view = view;
+      NSPopover *popup = [NSPopover new];
+      popup.contentViewController = controller;
+      popup.contentSize = size;
+      popup.behavior = NSPopoverBehaviorTransient;
+      popup.delegate = gDelegate;
+      gDelegate.popup = popup;
+      NSStatusBarButton *button = gDelegate.item.button;
+      [popup showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
+    }
+  });
+}
 
 void ubRun(void) {
   @autoreleasepool {

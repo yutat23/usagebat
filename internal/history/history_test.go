@@ -201,3 +201,30 @@ func TestClearForgetsEverything(t *testing.T) {
 		t.Fatalf("observe after clear = %v, %v", wrote, err)
 	}
 }
+
+func TestRecentCacheFollowsAppendAndClear(t *testing.T) {
+	r := NewAt(filepath.Join(t.TempDir(), "history.jsonl"), Options{Interval: time.Minute})
+	now := time.Now().Truncate(time.Second)
+	if got, err := r.Recent(now.Add(-time.Hour), now); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	snap := snapshotAt(45, 10)
+	src := &snap.Sources[0]
+	src.UpdatedAt = now.Add(-time.Minute)
+	w := src.Windows[model.Window5h]
+	w.ResetsAt = now.Add(time.Hour)
+	src.Windows[model.Window5h] = w
+	if _, err := r.Observe(snap, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Recent(now.Add(-time.Hour), now)
+	if err != nil || len(got) != 1 || got[0].Entries[0].Observed != src.UpdatedAt.Unix() || got[0].Entries[0].Reset != w.ResetsAt.Unix() {
+		t.Fatal(got, err)
+	}
+	if err := r.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.Recent(now.Add(-time.Hour), now); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+}

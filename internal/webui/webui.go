@@ -341,6 +341,8 @@ func (p Page) column(aside bool) []Section {
 
 // Server owns the loopback listener and the pages it serves.
 type Server struct {
+	// Panel serves the planner views and their data under the same session.
+	Panel http.Handler
 	// Render produces the page. It runs per request, so the screen can never
 	// show a value the config no longer holds.
 	Render func() Page
@@ -509,7 +511,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, errUnauthorized.Error(), http.StatusForbidden)
 		return false
 	}
-	if cookie, err := r.Cookie(cookieName); err == nil && subtleEqual(cookie.Value, token) {
+	if cookie, err := r.Cookie(cookieName); err == nil && subtleEqual(cookie.Value, token) && r.URL.Query().Get("t") == "" {
 		return true
 	}
 	// First arrival: trade the token in the query for a cookie, then send the
@@ -541,6 +543,16 @@ func subtleEqual(a, b string) bool {
 
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
+	if s.Panel != nil {
+		mux.HandleFunc("/planner/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Frame-Options", "DENY")
+			if !s.authorize(w, r) {
+				return
+			}
+			s.Panel.ServeHTTP(w, r)
+		})
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorize(w, r) {
 			return

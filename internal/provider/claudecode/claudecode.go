@@ -241,6 +241,11 @@ func (p *Provider) Collect(now time.Time) model.SourceStatus {
 	if len(reported) == 0 && len(cached) > 0 {
 		reported, origin = cached, "Claude usage cache"
 	}
+	if origin == "Claude usage cache" {
+		st.UpdatedAt = now.Add(-cacheAge)
+	} else if len(reported) > 0 {
+		st.UpdatedAt = p.reportedAt
+	}
 	switch {
 	case len(reported) > 0 && origin == "Claude usage cache" && !cacheFresh && p.reportErr != "":
 		st.Note = fmt.Sprintf("Claude usage cache (%s old); /usage: %s",
@@ -405,6 +410,9 @@ func (p *Provider) usageCommandConfigDir() string {
 	}
 	return p.configDir
 }
+
+// ActivityDir is the same transcript root used for token tallies.
+func (p *Provider) ActivityDir() string { return p.projectsDir() }
 
 func (p *Provider) projectsDir() string {
 	return p.projectsPath

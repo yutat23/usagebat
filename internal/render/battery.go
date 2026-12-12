@@ -92,6 +92,7 @@ func (p Palette) accent(st model.WindowStatus) rgba {
 
 // Options controls one render.
 type Options struct {
+	Theme   string
 	Mode    config.DisplayMode
 	Palette Palette
 	// Scale is how many bitmap pixels one dot becomes.
@@ -202,9 +203,19 @@ func StripCells(items []Cell, o Options) *Icon {
 		return &Icon{Image: image.NewRGBA(image.Rect(0, 0, 1, 1)), DotsW: 1, DotsH: 1}
 	}
 
+	o = themed(o)
 	cells := make([]*canvas, 0, len(items))
+	counts := map[[2]string]int{}
 	for _, item := range items {
-		cells = append(cells, stripCellCanvas(item, o))
+		counts[[2]string{item.Service, item.Profile}]++
+	}
+	for _, item := range items {
+		opt := o
+		// Keep period labels where a short name alone would be ambiguous.
+		if opt.Theme == "compact" && counts[[2]string{item.Service, item.Profile}] > 1 {
+			opt.Theme = "minimal"
+		}
+		cells = append(cells, stripCellCanvas(item, opt))
 	}
 
 	totalW, totalH := 0, 0
@@ -235,6 +246,35 @@ func stripCellCanvas(item Cell, o Options) *canvas {
 	label := service + period
 	st := item.Status
 	labelW := textWidth(label)
+	if o.Theme == "compact" || o.Theme == "minimal" {
+		txt := gaugeText(st)
+		w := max(labelW, textWidth(txt))
+		if o.Theme == "compact" && service != "" {
+			period = ""
+			labelW = textWidth(service)
+			if o.Mode == config.ModeBattery {
+				w = labelW
+			} else {
+				w = max(labelW, textWidth(strings.TrimSuffix(txt, "%")))
+			}
+			txt = strings.TrimSuffix(txt, "%")
+		}
+		c := newCanvas(w, 16)
+		drawCellLabel(c, (w-labelW)/2, service, period, item.Service, o.Palette)
+		accent := o.Palette.accent(st)
+		if o.Mode != config.ModeBattery {
+			drawText(c, (w-textWidth(txt))/2, 7, txt, solid(accent))
+		}
+		if o.Mode != config.ModePercent {
+			h := 2
+			if o.Mode == config.ModeBattery {
+				h = 7
+			}
+			c.fillRect(0, 16-h, w, h, pale(accent))
+			c.fillRect(0, 16-h, filledColumns(st, w), h, accent)
+		}
+		return c
+	}
 
 	var artW, artH int
 	if o.Mode == config.ModePercent {
@@ -325,11 +365,31 @@ func Square(windows []model.Window, st map[model.Window]model.WindowStatus, o Op
 
 // SquareCells renders one bar per provider/limit cell in the Windows tray.
 func SquareCells(items []Cell, o Options, layout string) *Icon {
+	o = themed(o)
 	c := newCanvas(squareDots, squareDots)
 	if len(items) == 0 {
 		return &Icon{Image: c.toImage(o.Scale), DotsW: squareDots, DotsH: squareDots}
 	}
-	if layout == "single" || len(items) == 1 {
+	if o.Theme == "minimal" || o.Theme == "compact" {
+		if len(items) > 1 && layout != "single" {
+			drawSquareStack(c, items, o)
+		} else {
+			st := mostConstrainedCells(items)
+			txt := strings.TrimSuffix(gaugeText(st), "%")
+			col := o.Palette.accent(st)
+			if o.Mode != config.ModeBattery {
+				drawText(c, (16-textWidth(txt))/2, 4, txt, solid(col))
+			}
+			if o.Mode != config.ModePercent {
+				h := 3
+				if o.Mode == config.ModeBattery {
+					h = 12
+				}
+				c.fillRect(0, 14-h, 16, h, pale(col))
+				c.fillRect(0, 14-h, filledColumns(st, 16), h, col)
+			}
+		}
+	} else if layout == "single" || len(items) == 1 {
 		drawSquareSingle(c, items, o)
 	} else {
 		drawSquareStack(c, items, o)
@@ -353,7 +413,13 @@ func drawSquareStack(c *canvas, items []Cell, o Options) {
 	for _, item := range items {
 		s := item.Status
 		accent := o.Palette.accent(s)
-		if barH < 3 {
+		if o.Theme == "compact" {
+			c.fillRect(0, y+barH/2, 16, 2, pale(accent))
+			c.fillRect(0, y+barH/2, filledColumns(s, 16), 2, accent)
+			y += barH + gap
+			continue
+		}
+		if barH < 3 || o.Theme == "minimal" {
 			c.fillRect(0, y, squareDots, barH, pale(accent))
 			c.fillRect(0, y, filledColumns(s, squareDots), barH, accent)
 			y += barH + gap
@@ -432,4 +498,19 @@ func mostConstrainedCells(items []Cell) model.WindowStatus {
 		return items[0].Status
 	}
 	return best
+}
+
+func themed(o Options) Options {
+	if o.Theme == "lcd" {
+		p := &o.Palette
+		ink := rgba{44, 76, 32, 255}
+		bg := rgba{202, 231, 146, 255}
+		if p.Period.G > 130 {
+			ink, bg = bg, ink
+		}
+		p.Good, p.Warn, p.Critical, p.Unknown = ink, ink, ink, ink
+		p.Claude, p.Codex, p.Cursor, p.Antigravity, p.Period = ink, ink, ink, ink, ink
+		p.TextOnFill = bg
+	}
+	return o
 }

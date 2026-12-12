@@ -4,7 +4,7 @@ package tray
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
-#cgo LDFLAGS: -framework Cocoa -framework UserNotifications
+#cgo LDFLAGS: -framework WebKit -framework Cocoa -framework UserNotifications
 #include <stdlib.h>
 #include "tray_darwin.h"
 */
@@ -213,6 +213,9 @@ func ubMenuClicked(tag C.int) {
 	}
 	b.mu.Lock()
 	id := b.tags[int(tag)]
+	if tag == 0 {
+		id = "popup"
+	}
 	f := b.onClick
 	b.mu.Unlock()
 	if id != "" && f != nil {
@@ -226,4 +229,12 @@ func cbool(v bool) C.int {
 		return 1
 	}
 	return 0
+}
+
+// OpenPanel presents a transient status-bar popover or a movable widget.
+func OpenPanel(url string, widget bool) error {
+	target := C.CString(url)
+	defer C.free(unsafe.Pointer(target))
+	C.ubOpenPanel(target, cbool(widget))
+	return nil
 }

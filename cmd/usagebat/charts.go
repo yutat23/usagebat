@@ -95,7 +95,7 @@ func statusTile(src model.SourceStatus, palette config.Colors, now time.Time, p 
 		if !ok {
 			continue
 		}
-		meter := webui.Meter{Label: p.WindowTitle(w), Text: "?", Level: "unknown", Note: p.FormatReset(st.ResetsAt, now)}
+		meter := webui.Meter{Label: p.WindowTitle(w), Text: "?", Level: "unknown", Note: p.FormatWindowReset(w, st.ResetsAt, now)}
 		if st.Known {
 			left := st.RemainingPercent()
 			meter.Percent, meter.Known = left, true
@@ -157,7 +157,7 @@ func statusLine(w model.Window, st model.WindowStatus, now time.Time, p i18n.Pri
 		left = strconv.Itoa(int(st.RemainingPercent()+0.5)) + "%"
 	}
 	parts := []string{p.WindowTitle(w), fmt.Sprintf(p.T("percentLeft"), left)}
-	if r := p.FormatReset(st.ResetsAt, now); r != "" {
+	if r := p.FormatWindowReset(w, st.ResetsAt, now); r != "" {
 		parts = append(parts, r)
 	}
 	return strings.Join(parts, " · ")
@@ -235,10 +235,11 @@ type chartSpec struct {
 func (a *app) chartSpecs(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) (map[string][]chartSpec, string) {
 	days, windows := cfg.OverviewSettings()
 	recording := cfg.HistorySettings()
-	if a.recorder == nil || !recording.Enabled {
+	rec := a.historyRecorder()
+	if rec == nil || !recording.Enabled {
 		return nil, "chartsHistoryOff"
 	}
-	samples, err := a.recorder.Load(now.Add(-time.Duration(days)*24*time.Hour), now)
+	samples, err := rec.Load(now.Add(-time.Duration(days)*24*time.Hour), now)
 	if err != nil {
 		log.Printf("history: %v", err)
 	}

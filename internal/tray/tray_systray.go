@@ -52,6 +52,7 @@ func (b *systrayBackend) Run(onReady func(), onClick func(id string)) error {
 	b.onReady, b.onClick = onReady, onClick
 	b.mu.Unlock()
 
+	systray.SetOnTapped(func() { go onClick("popup") })
 	systray.Run(func() {
 		b.mu.Lock()
 		b.ready = true

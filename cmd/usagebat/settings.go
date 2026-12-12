@@ -151,14 +151,14 @@ const refreshWait = 30 * time.Second
 // land. Providers are only ever touched by that loop, so this cannot simply
 // collect here; it watches for the loop to finish a collection instead.
 func (a *app) refreshAndWait() error {
-	before := a.collections.Load()
+	ticket := a.requested.Add(1)
 	if err := a.perform(idRefresh); err != nil {
 		return err
 	}
 
 	deadline := time.Now().Add(refreshWait)
 	for time.Now().Before(deadline) {
-		if a.collections.Load() != before {
+		if a.completed.Load() >= ticket {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)

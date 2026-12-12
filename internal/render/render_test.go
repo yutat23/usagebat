@@ -349,3 +349,22 @@ func TestWritePreview(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannerIconThemes(t *testing.T) {
+	cells := []Cell{{Service: model.SourceCodex, Period: "5H", Status: model.WindowStatus{Known: true, UsedPercent: 40}}}
+	opts := Options{Mode: config.ModeBoth, Palette: testPalette(), Scale: 1}
+	base := StripCells(cells, opts)
+	for _, theme := range []string{"minimal", "compact", "lcd"} {
+		opts.Theme = theme
+		icon := StripCells(cells, opts)
+		if bytes.Equal(icon.Image.Pix, base.Image.Pix) {
+			t.Fatal("unchanged theme", theme)
+		}
+		if theme == "compact" && icon.DotsW >= base.DotsW {
+			t.Fatal("compact does not save space")
+		}
+		if SquareCells(cells, opts, "single").DotsW != 16 {
+			t.Fatal("wrong square size")
+		}
+	}
+}
