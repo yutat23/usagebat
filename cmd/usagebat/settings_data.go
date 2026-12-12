@@ -76,10 +76,10 @@ func (a *app) historySections(cfg *config.Config, p i18n.Printer, f fields) []we
 		interval, retention,
 	}}}
 
-	if a.recorder != nil && a.recorder.Path() != "" {
-		size := a.recorder.Size()
+	if rec := a.historyRecorder(); rec != nil && rec.Path() != "" {
+		size := rec.Size()
 		out = append(out, webui.Section{Title: p.T("historyFile"), Rows: []webui.Row{
-			{Kind: webui.KindStatus, Label: formatBytes(size), Detail: tildePath(a.recorder.Path())},
+			{Kind: webui.KindStatus, Label: formatBytes(size), Detail: tildePath(rec.Path())},
 			{ID: idClearHistory, Label: p.T("clearHistory"), Detail: p.T("clearHistoryDetail"),
 				Kind: webui.KindAction, Button: p.T("delete"), Danger: true,
 				Confirm: p.T("confirmClearHistory"), Done: p.T("removed"), Heavy: true, Disabled: size == 0},
@@ -142,10 +142,11 @@ func (a *app) applyDataRow(id string) (handled bool, err error) {
 		}
 		return true, err
 	case idClearHistory:
-		if a.recorder == nil {
+		rec := a.historyRecorder()
+		if rec == nil {
 			return true, nil
 		}
-		return true, a.recorder.Clear()
+		return true, rec.Clear()
 	case idCheckUpdateNow:
 		if a.updates == nil || !a.updates.BeginNow(time.Now()) {
 			return true, nil

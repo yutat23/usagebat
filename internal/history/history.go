@@ -33,6 +33,9 @@ type Entry struct {
 	Window model.Window `json:"w"`
 	// Remaining is the percentage the battery would have shown.
 	Remaining float64 `json:"r"`
+	// Observed and Reset distinguish cache hits and changes of quota window.
+	Observed int64 `json:"o,omitempty"`
+	Reset    int64 `json:"x,omitempty"`
 	// Tokens are cumulative within the window, as the provider reported them,
 	// and are absent for providers that do not count tokens.
 	Tokens *Tokens `json:"k,omitempty"`
@@ -71,13 +74,14 @@ func (o Options) withDefaults() Options {
 }
 
 // Recorder appends samples to a file and prunes it. It deliberately keeps no
-// samples in memory: this runs in a process that stays resident for weeks, and
-// the charts are the only thing that ever needs the full series.
+// full archive in memory. A short recent slice serves open panels and alerts.
 type Recorder struct {
 	mu   sync.Mutex
 	path string
 	opts Options
 
+	recent     []Sample
+	recentFrom time.Time
 	lastSample time.Time
 	lastPrune  time.Time
 }
@@ -130,6 +134,7 @@ func (r *Recorder) Clear() error {
 	if err := os.Remove(r.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	r.recent = nil
 	r.lastSample = time.Time{}
 	return nil
 }
@@ -151,9 +156,17 @@ func (r *Recorder) Observe(snap *model.Snapshot, now time.Time) (bool, error) {
 		// Nothing known yet: a row of holes would only add gaps to the charts.
 		return false, nil
 	}
-	r.lastSample = now
 	if err := r.append(sample); err != nil {
 		return false, err
+	}
+	r.lastSample = now
+	if r.recent != nil {
+		cutoff := now.Add(-2 * time.Hour)
+		start := sort.Search(len(r.recent), func(i int) bool { return r.recent[i].At >= cutoff.Unix() })
+		r.recent = append(r.recent[start:], sample)
+		if r.recentFrom.Before(cutoff) {
+			r.recentFrom = cutoff
+		}
 	}
 	return true, r.pruneLocked(now)
 }
@@ -170,6 +183,15 @@ func build(snap *model.Snapshot, now time.Time) Sample {
 				Source:    src.ID,
 				Window:    window,
 				Remaining: status.RemainingPercent(),
+			}
+			if !src.UpdatedAt.IsZero() {
+				entry.Observed = src.UpdatedAt.Unix()
+			}
+			if !status.ResetsAt.IsZero() {
+				entry.Reset = status.ResetsAt.Unix()
+			}
+			if src.Err != "" || src.Pending {
+				continue
 			}
 			if tokens, ok := src.Tokens[window]; ok && (tokens.Total() > 0 || tokens.Weighted > 0) {
 				entry.Tokens = &Tokens{
@@ -313,4 +335,25 @@ func (r *Recorder) rewrite(samples []Sample) error {
 		return err
 	}
 	return nil
+}
+
+// Recent avoids decoding the full archive on every widget refresh. The
+// caller treats returned samples as immutable. Clear invalidates the cache.
+func (r *Recorder) Recent(from, to time.Time) ([]Sample, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if from.After(to) {
+		return nil, nil
+	}
+	if r.recent == nil || from.Before(r.recentFrom) {
+		r.recentFrom = from.Add(-time.Minute)
+		samples, err := r.loadLocked(r.recentFrom, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		r.recent = append([]Sample{}, samples...)
+	}
+	first := sort.Search(len(r.recent), func(i int) bool { return r.recent[i].At >= from.Unix() })
+	last := sort.Search(len(r.recent), func(i int) bool { return r.recent[i].At > to.Unix() })
+	return r.recent[first:last], nil
 }

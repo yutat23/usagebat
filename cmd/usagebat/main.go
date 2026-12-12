@@ -24,6 +24,7 @@ import (
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/history"
 	"github.com/yutat23/usagebat/internal/i18n"
+	"github.com/yutat23/usagebat/internal/insights"
 	"github.com/yutat23/usagebat/internal/model"
 	notifyengine "github.com/yutat23/usagebat/internal/notify"
 	"github.com/yutat23/usagebat/internal/provider"
@@ -64,7 +65,9 @@ type app struct {
 
 	// settings serves the browser settings screen. It only listens while the
 	// screen is in use.
-	settings *webui.Server
+	settings   *webui.Server
+	journal    workLog
+	activityMu sync.Mutex
 	// recorder accumulates the samples the usage charts are drawn from, and
 	// updates is the optional GitHub release check. Both are self-synchronised
 	// and nil in tests.
@@ -79,6 +82,7 @@ type app struct {
 	// goroutines and must not touch providers, so they raise this instead and
 	// the update loop acts on it.
 	authoritative atomic.Bool
+	collecting    atomic.Bool
 	// lastUpdate is when the previous collection ran, in wall-clock terms. It
 	// is only ever touched on the update goroutine.
 	lastUpdate time.Time
@@ -92,6 +96,10 @@ type app struct {
 	// collection shows its partial results, so a caller waiting for a refresh
 	// to complete watches this instead.
 	collections atomic.Uint64
+	// A refresh already in flight predates a task boundary. Only a new
+	// authoritative read may satisfy a request made during that refresh.
+	requested atomic.Uint64
+	completed atomic.Uint64
 }
 
 func main() {
@@ -107,10 +115,22 @@ func main() {
 	waitPID := flag.Int("wait-pid", 0, "wait for this process to exit before starting (used when updating)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(),
-			"Usage: usagebat [options]\n       usagebat status [options] [service...]\n       usagebat install-app\n\n")
+			"Usage: usagebat [options]\n       usagebat status [options] [service...]\n       usagebat recommend [--duration 2h] [--json]\n       usagebat prompt [service...]\n       usagebat mcp\n       usagebat install-app\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if flag.NArg() > 0 {
+		switch flag.Arg(0) {
+		case "mcp":
+			if err := serveMCP(os.Stdin, os.Stdout, cachedReport); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "prompt", "recommend":
+			attachParentConsole()
+			os.Exit(runPlanner(flag.Args()))
+		}
+	}
 	if flag.NArg() > 0 && flag.Arg(0) == "status" {
 		attachParentConsole()
 		os.Exit(runStatus(flag.Args()[1:]))
@@ -169,6 +189,7 @@ func main() {
 		refresh:  make(chan struct{}, 1),
 	}
 	// Wired after construction: both callbacks need the app itself.
+	a.settings.Panel = a.plannerHandler()
 	a.settings.Render = a.settingsPage
 	a.settings.RenderLight = a.settingsPageLight
 	a.settings.Activate = a.applySetting
@@ -350,6 +371,8 @@ func (a *app) requestRefresh() {
 
 // update collects from every provider and pushes fresh artwork and menu.
 func (a *app) update() {
+	a.collecting.Store(true)
+	defer a.collecting.Store(false)
 	// Providers keep unsynchronised incremental-read state and are only ever
 	// touched from here (collectSources gives each one a goroutine of its own
 	// and waits for all of them), so taking them under the lock and collecting
@@ -364,7 +387,8 @@ func (a *app) update() {
 
 	// Consumed here rather than in the handler: providers keep unsynchronised
 	// state and are only ever touched on this goroutine.
-	if a.authoritative.Swap(false) {
+	ticket := a.requested.Load()
+	if a.authoritative.Swap(false) || ticket > a.completed.Load() {
 		for _, p := range providers {
 			if live, ok := p.(provider.Authoritative); ok {
 				live.RequestAuthoritative()
@@ -384,6 +408,7 @@ func (a *app) update() {
 	snap := &model.Snapshot{UpdatedAt: now, Sources: sources}
 	a.show(cfg, snap, now, p)
 	a.collections.Add(1)
+	a.completed.Store(ticket)
 
 	a.recordHistory(cfg, snap, now)
 	a.publishStatus(cfg, snap, now)
@@ -395,6 +420,15 @@ func (a *app) update() {
 	events := a.notifier.Due(snap, cfg.BankedResetNotifications(), p, now)
 	events = append(events, a.notifier.DueLimits(
 		watchedGauges(a.iconCells(cfg, snap)), cfg.LimitThresholdSettings(), p, now)...)
+	prefs := cfg.Preferences()
+	if prefs.Forecast || prefs.Spike || prefs.Weekly || len(a.notifier.Watches()) > 0 {
+		report := statusReport(cfg, snap, now)
+		var plans []insights.Plan
+		if prefs.Forecast || prefs.Spike || prefs.Weekly {
+			plans = a.plans(report, now, time.Hour)
+		}
+		events = append(events, a.notifier.DuePlanner(report, plans, prefs, p, now)...)
+	}
 	a.deliver(events, now)
 }
 
@@ -494,10 +528,11 @@ func newRecorder(cfg *config.Config) *history.Recorder {
 // recordHistory samples the snapshot for the usage charts. A failure here must
 // never interrupt a refresh: the tray is the product, the charts are extra.
 func (a *app) recordHistory(cfg *config.Config, snap *model.Snapshot, now time.Time) {
-	if a.recorder == nil || !cfg.HistorySettings().Enabled {
+	rec := a.historyRecorder()
+	if rec == nil || !cfg.HistorySettings().Enabled {
 		return
 	}
-	if _, err := a.recorder.Observe(snap, now); err != nil {
+	if _, err := rec.Observe(snap, now); err != nil {
 		log.Printf("history: %v", err)
 	}
 }
@@ -551,6 +586,9 @@ func (a *app) reloadConfigIfChanged() {
 		a.cfg.MarkSeen()
 		return
 	}
+	if a.cfg.HistorySettings() != cfg.HistorySettings() {
+		a.recorder = newRecorder(cfg)
+	}
 	a.cfg = cfg
 	a.rebuild()
 }
@@ -575,6 +613,7 @@ func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData
 	dark := a.backend.Appearance() == tray.AppearanceDark
 	geometry := cfg.IconGeometry()
 	opts := render.Options{
+		Theme:   cfg.Preferences().Theme,
 		Mode:    cfg.Mode(),
 		Palette: render.PaletteFrom(cfg.Palette(), dark),
 		Scale:   geometry.PixelScale,
@@ -864,6 +903,9 @@ func buildMenu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.P
 
 	items = append(items,
 		tray.Item{Separator: true},
+		tray.Item{ID: "popup", Title: p.T("popup")},
+		tray.Item{ID: "dashboard", Title: p.T("dashboard")},
+		tray.Item{ID: "widget", Title: p.T("widget")},
 		tray.Item{ID: idRefresh, Title: p.T("refreshNow")},
 		tray.Item{ID: idSettings, Title: p.T("settings")},
 		// The version doubles as the heading of the about section: a tray menu
@@ -919,7 +961,7 @@ func windowLine(w model.Window, st model.WindowStatus, now time.Time, p i18n.Pri
 			b.WriteString("  ?  left")
 		}
 	}
-	if r := p.FormatReset(st.ResetsAt, now); r != "" {
+	if r := p.FormatWindowReset(w, st.ResetsAt, now); r != "" {
 		b.WriteString("  ·  " + r)
 	}
 	return b.String()
@@ -999,6 +1041,8 @@ func (a *app) perform(id string) error {
 		a.authoritative.Store(true)
 		a.requestRefresh()
 		return nil
+	case id == "popup" || id == "dashboard" || id == "widget":
+		return a.openPlanner(id)
 	case id == idSettings:
 		a.openSettings()
 		return nil

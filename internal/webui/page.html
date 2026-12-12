@@ -397,6 +397,7 @@ body.busy { cursor: progress; }
     </div>
     {{if .Footer}}
     <div class="sidebar-foot">
+      <a href="/planner/dashboard" target="_blank" rel="noopener">{{if eq .Lang "ja"}}ダッシュボード{{else}}Dashboard{{end}} ↗</a><br>
       {{if .FooterHref}}<a href="{{.FooterHref}}" target="_blank" rel="noopener noreferrer">{{.Footer}}</a>{{else}}{{.Footer}}{{end}}
     </div>
     {{end}}

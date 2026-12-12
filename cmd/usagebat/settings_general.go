@@ -27,6 +27,16 @@ func (a *app) iconSections(cfg *config.Config, snap *model.Snapshot, p i18n.Prin
 	out := []webui.Section{previewSection(cfg, p)}
 
 	style := webui.Section{Title: p.T("iconStyle")}
+	prefs := cfg.Preferences()
+	var themes []webui.Option
+	for _, item := range []struct{ id, label string }{{"pixel", "Classic Pixel"}, {"minimal", "Minimal"}, {"compact", "Compact"}, {"lcd", "Retro LCD"}} {
+		themes = append(themes, webui.Option{Value: settingChoice("planner.theme", item.id), Label: item.label, Checked: prefs.Theme == item.id})
+	}
+	style.Rows = append(style.Rows, segment(p.T("theme"), "", themes))
+	style.Rows = append(style.Rows, segment(p.T("popup"), p.T("popupLayoutHint"), []webui.Option{
+		{Value: settingChoice("planner.compareAccounts", "false"), Label: p.T("popupFocus"), Checked: !prefs.CompareAccounts},
+		{Value: settingChoice("planner.compareAccounts", "true"), Label: p.T("popupCompare"), Checked: prefs.CompareAccounts},
+	}))
 	mode := cfg.Mode()
 	var modes []webui.Option
 	for _, m := range []config.DisplayMode{config.ModeBoth, config.ModeBattery, config.ModePercent} {

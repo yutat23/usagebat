@@ -82,6 +82,14 @@ func labelFor(home string) string {
 // name (~/work/.codex alongside ~/personal/.codex), and identical IDs would
 // aggregate two accounts' quotas into one battery, so the full path is hashed
 // into the suffix.
+// ActivityDir is the rollout root for this account.
+func (p *Provider) ActivityDir() string {
+	if p.home == "" {
+		return ""
+	}
+	return filepath.Join(p.home, "sessions")
+}
+
 func (p *Provider) ID() string {
 	if p.home == "" {
 		return "codex"
@@ -202,6 +210,7 @@ func (p *Provider) Collect(now time.Time) model.SourceStatus {
 			}
 			return st
 		}
+		st.UpdatedAt = observedAt
 		rl = best.Payload.RateLimits
 		if liveErr != nil {
 			st.Note = "rollout fallback"

@@ -44,10 +44,11 @@ func (m DisplayMode) Title() string {
 
 // SchemaVersion is the config layout this build writes. Bumping it makes
 // migrate rewrite the file once, so an added setting appears with its default.
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 // Config is the on-disk configuration.
 type Config struct {
+	Planner        Planner     `json:"planner"`
 	Version        int         `json:"version"`
 	Language       string      `json:"language"`
 	DisplayMode    DisplayMode `json:"displayMode"`
@@ -314,6 +315,7 @@ func (p Profile) Icon() string {
 func Default() *Config {
 	return &Config{
 		Version:        SchemaVersion,
+		Planner:        Planner{Theme: "pixel", Days: 127},
 		Language:       "auto",
 		DisplayMode:    ModeBoth,
 		DisplaySources: append([]string(nil), allDisplaySources...),
@@ -611,6 +613,9 @@ func sameStrings(a, b []string) bool {
 
 // normalise repairs values that would otherwise break rendering.
 func (c *Config) normalise() {
+	if !c.Planner.valid() {
+		c.Planner = Default().Planner
+	}
 	if c.Language != "auto" && c.Language != "en" && c.Language != "ja" {
 		c.Language = "auto"
 	}
@@ -1289,6 +1294,19 @@ func (c *Config) EditableSettings() Editable {
 // SetEditableSetting validates and persists one value from the settings page.
 func (c *Config) SetEditableSetting(key, value string) error {
 	value = strings.TrimSpace(value)
+	if key == "planner.compareAccounts" {
+		if value != "true" && value != "false" {
+			return fmt.Errorf("invalid quick view layout")
+		}
+		prefs := c.Preferences()
+		prefs.CompareAccounts = value == "true"
+		return c.SetPlanner(prefs)
+	}
+	if key == "planner.theme" {
+		prefs := c.Preferences()
+		prefs.Theme = value
+		return c.SetPlanner(prefs)
+	}
 	c.mu.Lock()
 	var err error
 	switch key {

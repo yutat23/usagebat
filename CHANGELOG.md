@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 — 2026-12-12
+
+- Left-click for a quick view and right-click for the original menu. Pin the widget above other windows or open the dashboard. Choose Classic Pixel, Minimal, Compact or Retro LCD. The bat reacts to refreshes, resets and clicks, independently of quota.
+- Choose a single detailed account or compare all quota bars and reset times in Quick view. Expand an account for forecast details and alerts.
+- See each account’s weekly reset date, weekday, local time and countdown in Quick view, the dashboard and the widget.
+- Plan a session using recent consumption and a weekly budget based on working days. Reported percentages stay separate from estimates. Subscribe once to a confirmed recovery, or opt in to forecast, pace and spike alerts.
+- Record account readings at work boundaries. Replay history, compare seven-day periods and fill gaps with a second computer's export in the browser. Inspect local Codex and Claude activity by project, session, agent, model, speed or hour on demand.
+- Added `recommend`, `prompt` and read-only `mcp` commands. The last two use cached reports and never start provider CLIs.
+- Configuration migrates to version 12. Old readings remain available in charts. Forecasts need fresh observations with reset timestamps. Older binaries may drop the new preferences if they save the configuration.
+
 ## 0.7.3 — 2026-12-05
 
 0.7.2 was tagged but never published: a test failed on the release runner.

@@ -93,7 +93,7 @@ func previewIcon(cfg *config.Config, dark bool) template.URL {
 			Status: model.WindowStatus{Window: model.Window5h}},
 	}
 	icon := render.StripCells(cells, render.Options{
-		Mode: cfg.Mode(), Palette: render.PaletteFrom(colors, dark), Scale: 3,
+		Theme: cfg.Preferences().Theme, Mode: cfg.Mode(), Palette: render.PaletteFrom(colors, dark), Scale: 3,
 	})
 	data, err := render.PNG(icon.Image)
 	if err != nil {

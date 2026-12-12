@@ -75,3 +75,27 @@ func TestEnglishPluralResetFormatting(t *testing.T) {
 		t.Fatalf("singular body = %q", body)
 	}
 }
+
+func TestWeeklyResetIncludesLocalDayEvenWhenImminent(t *testing.T) {
+	at := time.Date(2026, 12, 16, 0, 15, 0, 0, time.Local)
+	now := at.Add(-30 * time.Minute)
+	for lang, want := range map[string]string{"ja": "12/16（水）00:15", "en": "Wed, Dec 16 00:15"} {
+		p := New(lang)
+		if got := p.FormatWindowReset(model.WindowWeekly, at.UTC(), now); !strings.Contains(got, want) {
+			t.Errorf("%s: %q", lang, got)
+		}
+		if got := p.FormatWindowReset(model.Window5h, at, now); got != p.FormatReset(at, now) {
+			t.Errorf("short window changed: %s", got)
+		}
+	}
+	p := New("ja")
+	if got := p.FormatWindowReset(model.WindowWeekly, at, now); !strings.Contains(got, "あと30分") {
+		t.Fatal(got)
+	}
+	if got := p.FormatWindowReset(model.WindowWeekly, time.Time{}, now); got != "リセット時刻不明" {
+		t.Fatal(got)
+	}
+	if got := p.FormatWindowReset(model.WindowWeekly, at, at); !strings.Contains(got, "更新待ち") {
+		t.Fatal(got)
+	}
+}

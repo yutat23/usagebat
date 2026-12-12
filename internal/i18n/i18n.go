@@ -42,6 +42,17 @@ var messages = map[string][2]string{
 	"launchAtStartup":         {"Launch at startup", "OS起動時に自動起動"},
 	"refreshNow":              {"Refresh now", "今すぐ更新"},
 	"viewOnGitHub":            {"View on GitHub…", "GitHubで見る…"},
+	"quotaBack":               {"Quota is available again (%.1f%% left).", "利用枠の回復を確認しました。残量 %.1f%%"},
+	"quotaSoon":               {"At the recent pace, this limit may be reached at %s.", "直近のペースでは%sごろに上限に達する見込みです。"},
+	"quotaSpike":              {"Consumption over the last ~15 minutes was %.1f× the preceding rate.", "直近約15分の消費ペースは、その前の約%.1f倍です。"},
+	"quotaPace":               {"%.1f%% left this week. An even pace would be %.1f points per active day.", "週間残量 %.1f%%。稼働日あたりの目安は %.1f ポイントです。"},
+	"popup":                   {"Quick view", "クイック表示"},
+	"popupFocus":              {"Focus on one", "1件を詳しく表示"},
+	"popupCompare":            {"Compare all", "全件を並べて表示"},
+	"popupLayoutHint":         {"Compare quota bars and reset times for all accounts in one list.", "全件表示では、各アカウントの残量バーとリセット日時を一覧で確認できます。"},
+	"dashboard":               {"Dashboard…", "ダッシュボード…"},
+	"widget":                  {"Floating widget", "フローティングウィジェット"},
+	"theme":                   {"Theme", "テーマ"},
 	"settings":                {"Settings…", "設定…"},
 	"settingsTitle":           {"usagebat", "usagebat"},
 	"checkForUpdates":         {"Check for updates", "更新を確認する"},
@@ -227,7 +238,7 @@ var messages = map[string][2]string{
 	"navServices":                 {"Services", "サービス"},
 	"navSettings":                 {"Settings", "設定"},
 	"navIcon":                     {"Icon", "アイコン"},
-	"navIconSubtitle":             {"What the menu bar icon draws, and in what order", "メニューバーのアイコンの表示内容と並び順"},
+	"navIconSubtitle":             {"Menu bar icon, quick view and service order", "アイコンとクイック表示の設定、サービスの並び順"},
 	"navNotifications":            {"Notifications", "通知"},
 	"navNotificationsSubtitle":    {"When usagebat warns you", "usagebatが知らせるタイミング"},
 	"navHistory":                  {"History", "履歴"},
@@ -309,43 +320,93 @@ func (p Printer) WindowTitle(w model.Window) string {
 	return string(w)
 }
 
+// FormatWindowReset keeps a weekly deadline unambiguous even on the day
+// before a reset, when showing just the clock would hide a date change.
+func (p Printer) FormatWindowReset(w model.Window, at, now time.Time) string {
+	if w != model.WindowWeekly {
+		return p.FormatReset(at, now)
+	}
+	if at.IsZero() {
+		if p.Japanese() {
+			return "リセット時刻不明"
+		}
+		return "Reset time unknown"
+	}
+	local := at.Local()
+	minutes := int((at.Sub(now) + time.Minute - 1) / time.Minute)
+	if p.Japanese() {
+		weekday := japaneseDays[local.Weekday()]
+		when := fmt.Sprintf("%d/%d（%s）%s", local.Month(), local.Day(), weekday, local.Format("15:04"))
+		if !at.After(now) {
+			return when + " 経過・更新待ち"
+		}
+		return when + " にリセット · あと" + p.countdown(minutes)
+	}
+	when := local.Format("Mon, Jan 2 15:04")
+	if !at.After(now) {
+		return when + " · awaiting update"
+	}
+	return "resets " + when + " · in " + p.countdown(minutes)
+}
+
+func (p Printer) countdown(minutes int) string {
+	hours := minutes / 60
+	if p.Japanese() {
+		switch {
+		case hours >= 24:
+			return fmt.Sprintf("%d日%d時間", hours/24, hours%24)
+		case hours > 0:
+			return fmt.Sprintf("%d時間%02d分", hours, minutes%60)
+		default:
+			return fmt.Sprintf("%d分", minutes)
+		}
+	}
+	switch {
+	case hours >= 24:
+		return fmt.Sprintf("%dd%dh", hours/24, hours%24)
+	case hours > 0:
+		return fmt.Sprintf("%dh%02dm", hours, minutes%60)
+	default:
+		return fmt.Sprintf("%dm", minutes)
+	}
+}
+
 func (p Printer) FormatReset(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
 	d := t.Sub(now)
 	local := t.Local()
-	if !p.Japanese() {
-		switch {
-		case d < 0:
-			return "resetting now"
-		case d < time.Hour:
-			return fmt.Sprintf("resets in %dm (%s)", int(d.Minutes()), local.Format("15:04"))
-		case d < 24*time.Hour:
-			return fmt.Sprintf("resets in %dh%02dm (%s)", int(d.Hours()), int(d.Minutes())%60, local.Format("15:04"))
-		case d < 7*24*time.Hour:
-			return fmt.Sprintf("resets in %dd%dh (%s)", int(d.Hours()/24), int(d.Hours())%24, local.Format("Mon 15:04"))
-		default:
-			return "resets " + local.Format("Jan 2 15:04")
+	if d < 0 {
+		if p.Japanese() {
+			return "まもなくリセット"
+		}
+		return "resetting now"
+	}
+	if d >= 7*24*time.Hour {
+		if p.Japanese() {
+			return fmt.Sprintf("%d月%d日 %sにリセット", local.Month(), local.Day(), local.Format("15:04"))
+		}
+		return "resets " + local.Format("Jan 2 15:04")
+	}
+	when := local.Format("15:04")
+	if d >= 24*time.Hour {
+		when = local.Format("Mon 15:04")
+		if p.Japanese() {
+			when = japaneseWeekday(local)
 		}
 	}
-	switch {
-	case d < 0:
-		return "まもなくリセット"
-	case d < time.Hour:
-		return fmt.Sprintf("あと%d分でリセット（%s）", int(d.Minutes()), local.Format("15:04"))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("あと%d時間%02d分でリセット（%s）", int(d.Hours()), int(d.Minutes())%60, local.Format("15:04"))
-	case d < 7*24*time.Hour:
-		return fmt.Sprintf("あと%d日%d時間でリセット（%s）", int(d.Hours()/24), int(d.Hours())%24, japaneseWeekday(local))
-	default:
-		return fmt.Sprintf("%d月%d日 %sにリセット", local.Month(), local.Day(), local.Format("15:04"))
+	left := p.countdown(int(d / time.Minute))
+	if p.Japanese() {
+		return fmt.Sprintf("あと%sでリセット（%s）", left, when)
 	}
+	return fmt.Sprintf("resets in %s (%s)", left, when)
 }
 
+var japaneseDays = [...]string{"日", "月", "火", "水", "木", "金", "土"}
+
 func japaneseWeekday(t time.Time) string {
-	days := [...]string{"日", "月", "火", "水", "木", "金", "土"}
-	return fmt.Sprintf("%s %s", days[t.Weekday()], t.Format("15:04"))
+	return fmt.Sprintf("%s %s", japaneseDays[t.Weekday()], t.Format("15:04"))
 }
 
 func (p Printer) BankedResets(count int, expires time.Time, now time.Time) string {
