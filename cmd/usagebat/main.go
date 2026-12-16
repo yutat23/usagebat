@@ -616,7 +616,7 @@ func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData
 	cells := a.iconCells(cfg, snap)
 	// A masked or unsupported selection can leave every visible account
 	// inactive. Keep the menu reachable without creating an alert gauge.
-	if len(cells) == 0 && cfg.Sources.Codex.Switcher {
+	if len(cells) == 0 && cfg.EditableSettings().CodexSwitcher {
 		cells = []render.Cell{{Service: "codex"}}
 	}
 	dark := a.backend.Appearance() == tray.AppearanceDark
