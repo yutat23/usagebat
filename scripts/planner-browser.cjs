@@ -42,6 +42,9 @@ async function check(browser) {
   assert.match(await page.locator('.weekly [data-until]').innerText(), /あと4日/);
   assert.equal(new Set(await weekly.locator('strong').allTextContents()).size, 3);
   await capture('popup');
+  await page.click('[data-pace=codex][data-window=weekly]');
+  await page.click('[data-dismiss]');
+  assert.ok(await page.locator('#pace-panel').isHidden());
   await page.click('[data-watch]');
   await page.waitForSelector('[data-watch][aria-pressed=true]');
   await tab('reset');
@@ -76,6 +79,33 @@ async function check(browser) {
   assert.equal(await page.locator('.comparison .more').count(), 0);
   assert.ok(await page.evaluate(() => document.body.scrollHeight <= innerHeight));
   await capture('compare');
+  const meters = page.locator('[data-pace=codex]');
+  const peek = page.locator('#pace-panel');
+  assert.equal(await meters.count(), 2);
+  await meters.first().hover();
+  assert.ok(await peek.isHidden());
+  await meters.first().click();
+  assert.match(await peek.innerText(), /使用 82%/);
+  assert.match(await peek.innerText(), /上限に達する予想時刻/);
+  await peek.locator('[data-rate="1"]').click();
+  await capture('pace-short');
+  await page.keyboard.press('Escape');
+  assert.ok(await peek.isHidden());
+  await meters.last().click();
+  await peek.locator('[data-rate="0"]').click();
+  assert.match(await peek.innerText(), /84%/);
+  assert.ok(
+    await peek
+      .locator('.pace-plot small')
+      .first()
+      .evaluate((el) => el.offsetHeight < 18),
+  );
+  await capture('pace-week');
+  await meters.last().click();
+  assert.ok(await peek.isHidden());
+  await meters.first().click();
+  await page.mouse.click(2, 2);
+  assert.ok(await peek.isHidden());
   await page.click('[data-expand=codex]');
   await page.waitForSelector('.comparison .more [data-watch=codex]');
   await page.click('[data-expand=codex]');
@@ -98,6 +128,7 @@ async function check(browser) {
   await tab('report');
   await page.fill('#replay', '1');
   await capture('report');
+  assert.equal(await page.locator('.pace-plot .prediction').count(), 1);
   const file = page.waitForEvent('download');
   await page.click('[data-action=export]');
   await page.setInputFiles('#import', await (await file).path());
@@ -156,6 +187,7 @@ async function check(browser) {
   assert.ok((await weekly.first().innerText()).includes(expected));
   assert.match(await weekly.last().innerText(), /Time unknown/);
   assert.equal(await weekly.last().locator('[data-until]').count(), 0);
+  assert.equal(await page.locator('[data-pace]').count(), 0);
   await capture('weekly-en');
   await page.clock.install({ time: new Date('2030-01-02T01:29:50Z') });
   await page.reload();
