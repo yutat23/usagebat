@@ -106,13 +106,121 @@
     return `<button data-watch="${esc(a.id)}" data-limit="${l.window}" data-reset="${on ? 0 : Math.floor(Date.parse(l.resetsAt) / 1000)}" aria-pressed="${!!on}" class="${full ? 'block' : ''}">${on ? '✓ ' : ''}${full ? windowName(l.window) + ' · ' : ''}${text}</button>`;
   }
   function track(n) {
-    return `<div class="track"><i style="width:${n ?? 0}%"></i></div>`;
+    return `<span class="track"><i style="width:${n ?? 0}%"></i></span>`;
   }
-  function gauge(l) {
+  function gauge(a, l) {
     const weekly = l.window === 'weekly';
     const when = weekly ? weeklyReset(l) : stamp(l.resetsAt);
-    return `<div class="gauge${weekly ? ' weekly' : ''}"><span>${windowName(l.window)}</span>${track(l.remainingPercent)}<b>${pct(l.remainingPercent)}</b><small>${when}</small></div>`;
+    const pace = quotaPace(a, l, Date.now());
+    const cls = 'gauge' + (weekly ? ' weekly' : '');
+    let meter = track(l.remainingPercent);
+    if (pace) {
+      const target = 100 - pace.elapsed;
+      meter = `<button class="pace-meter" data-pace="${esc(a.id)}" data-window="${l.window}" aria-expanded="false" aria-controls="pace-panel" aria-label="${name(a)} · ${windowName(l.window)} · ${t('使用量の予想', 'Usage forecast')}">
+      ${meter}<span class="stripe" style="left:${l.remainingPercent}%;width:${Math.max(0, target - l.remainingPercent)}%"></span>
+      <span class="tick" style="left:${target}%"></span></button>`;
+    }
+    return `<div class="${cls}"><span>${windowName(l.window)}</span>${meter}<b>${pct(l.remainingPercent)}</b><small>${when}</small></div>`;
   }
+  let recentPace = false;
+  function paceChart(a, l, samples) {
+    const now = Date.now(),
+      p = quotaPace(a, l, now);
+    if (!p) return '';
+    const { start, end, duration, at, used, elapsed } = p;
+    const estimate = plan(a)?.limits.find((e) => e.window === l.window);
+    const future = quotaProjection(p, recentPace, estimate, now);
+    const x = (time) => (800 * (time - start)) / duration;
+    const elapsedTime =
+      l.window === 'weekly'
+        ? Number(((now - start) / 3600000).toFixed(1)) + t(' / 168時間', ' / 168h')
+        : Math.floor((now - start) / 60000) + t(' / 300分', ' / 300m');
+    const title = t('使用量の予想', 'Usage forecast');
+    const result =
+      used === 100
+        ? t('上限に到達', 'Limit reached')
+        : !future
+          ? t('予測を保留中', 'No estimate yet')
+          : future.at < end
+            ? t('上限に達する予想時刻', 'Expected limit at') + ' <b>' + stamp(future.at) + '</b>'
+            : t('リセット時の予想使用量', 'Expected use at reset') + ' <b>' + pct(future.used) + '</b>';
+    return `<div class="bar"><b class="accent">${t('使用', 'Used')} ${pct(used)}</b><small>${t('経過', 'Elapsed')} ${pct(elapsed)} (${elapsedTime})</small></div>
+      <div class="pace-plot">
+      <svg viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label="${title}">
+      <path d="M0 0H800 M0 50H800 M0 100H800" stroke="var(--edge)"/>
+      <path d="M0 100L800 0" stroke="var(--dim)" opacity=".6"/>
+      <path d="M${x(at)} 0V100" stroke="var(--dim)" stroke-dasharray="2 4"/>
+      <path d="${quotaPath(p, samples, a.id, l.window, data.history.intervalMinutes)}" stroke="var(--fill)" stroke-width="2.5" stroke-linecap="round"/>
+      ${future ? `<path class="prediction" d="M${x(at)} ${100 - used}L${x(future.at)} ${100 - future.used}" stroke="var(--prediction)" stroke-width="2.5" stroke-dasharray="6 4"/>` : ''}
+      </svg>
+      <span class="point" style="left:${x(at) / 8}%;bottom:${used}%"></span>
+      ${future ? `<span class="point predicted" style="left:${x(future.at) / 8}%;bottom:${future.used}%"></span>` : ''}
+      <small>100%</small><small>50%</small><small>0%</small></div>
+      <div class="bar pace-dates"><small>${stamp(start)}</small><small>${stamp(end)}</small></div>
+      <div class="bar pace-result">${result}</div>
+      <div class="line pace-options">${[t('開始から', 'Since start'), t('直近', 'Recent') + (estimate?.minutes ? ' ' + estimate.minutes + t('分', 'm') : '')].map((v, i) => `<button data-rate="${i}" aria-pressed="${recentPace === !!i}">${v}</button>`).join('')}</div>`;
+  }
+  const panel = $('#pace-panel');
+  let anchor,
+    panelSamples = [];
+  function closePace(restore = false) {
+    panel.hidden = true;
+    anchor?.setAttribute('aria-expanded', 'false');
+    if (restore) anchor?.focus({ preventScroll: true });
+    anchor = null;
+    panelSamples = [];
+  }
+  function showPace(btn) {
+    const a = accounts().find((a) => a.id === btn.dataset.pace);
+    const l = a?.limits.find((l) => l.window === btn.dataset.window);
+    const chart = l && paceChart(a, l, panelSamples);
+    if (!chart) {
+      closePace();
+      return;
+    }
+    panel.innerHTML =
+      `<div class="bar"><strong>${name(a)} · ${windowName(l.window)}</strong><button data-dismiss aria-label="${t('閉じる', 'Close')}">×</button></div>` +
+      chart;
+    panel.hidden = false;
+    const rect = btn.getBoundingClientRect();
+    const top = rect.top - panel.offsetHeight - 8;
+    const below = rect.bottom + 8;
+    const y = below + panel.offsetHeight <= innerHeight - 6 ? below : top;
+    panel.style.top = Math.max(6, y) + 'px';
+    panel.style.left =
+      Math.max(
+        6,
+        Math.min(innerWidth - panel.offsetWidth - 6, rect.left + rect.width / 2 - panel.offsetWidth / 2),
+      ) + 'px';
+  }
+  function openPace(btn) {
+    if (anchor === btn) return closePace();
+    closePace();
+    anchor = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    showPace(btn);
+    if (data.history.enabled)
+      api('history')
+        .then((samples) => {
+          if (anchor !== btn) return;
+          panelSamples = samples || [];
+          const focused = panel.contains(document.activeElement) ? document.activeElement.dataset : null;
+          showPace(btn);
+          if (focused)
+            panel
+              .querySelector(focused.rate ? '[data-rate="' + focused.rate + '"]' : '[data-dismiss]')
+              ?.focus({ preventScroll: true });
+        })
+        .catch(() => {}); // The current reading and forecast still work offline.
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && anchor) closePace(true);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (anchor && !panel.contains(e.target) && !e.target.closest('[data-pace]')) closePace();
+  });
+  window.addEventListener('resize', () => closePace());
+  window.addEventListener('scroll', () => closePace());
   function budget(a) {
     const b = plan(a).limits.find((e) => e.weekly)?.weekly;
     if (!b) return '';
@@ -206,7 +314,7 @@
  <button class="compare-heading" data-expand="${esc(a.id)}" aria-expanded="${open}">
    ${key(a)}<strong>${name(a)}</strong><span class="end">${title}</span>
  </button>
- ${a.limits.map(gauge).join('')}
+ ${a.limits.map((l) => gauge(a, l)).join('')}
  ${
    open
      ? `<div class="more"><small>${t('取得時刻', 'Last read')} ${stamp(a.updatedAt)}</small>
@@ -221,7 +329,7 @@
  <div class="line">${key(a)}<h2>${name(a)}</h2><small class="end">${stamp(a.updatedAt)}</small></div>
  <h1>${title}</h1><p class="hint">${note}</p>
  <div class="bar"><small>${t('現在の残量', 'Remaining')}</small><small>${t('リセット予定', 'Resets')}</small></div>
- ${a.limits.map(gauge).join('')}
+ ${a.limits.map((l) => gauge(a, l)).join('')}
  ${budget(a)}
  ${accountActions(a)}
  </section>`;
@@ -403,11 +511,21 @@
               'At least half remained at every reading. Consider reviewing your plan.',
             )
           : t('この期間の記録に残量0%はありません。', 'No recorded zero in this period.');
+    const local = accounts().find((a) => a.id === s.id && !remote && seriesKey !== 'combined');
+    const limit = local?.limits.find((l) => l.window === s.w);
+    const chart = limit && paceChart(local, limit, history);
     const peak = hours.indexOf(Math.max(...hours));
     return `<div class="stack">
- <section class="sheet"><div class="bar"><h2>${t('残量の推移', 'Remaining quota')}</h2>
+ <section class="sheet"><div class="bar"><h2>${t('履歴・レポート', 'Reports')}</h2>
  <select id="series" aria-label="${t('対象', 'Series')}">${choices.map((k, i) => `<option value="${i}" ${k === seriesKey ? 'selected' : ''}>${k === 'combined' ? t('統合 · ', 'Combined · ') : ''}${label(all.get(k).id)} · ${windowName(all.get(k).w)}</option>`).join('')}</select></div>
- <div class="bar"><b id="reading">${stamp(1000 * p.at)}　${pct(p.n)}</b><small>100%</small></div>
+ </section>
+ ${
+   chart
+     ? `<section class="sheet"><h2>${t('使用量の推移と予想', 'Usage forecast')}</h2>${chart}
+ <small>${t('緑は使用量、破線は予想、斜めの細線は均等に使った場合の目安です。', 'Green shows usage, dashes show the forecast and the diagonal shows an even pace.')}</small></section>`
+     : ''
+ }
+ <section class="sheet"><h2>${t('残量の推移', 'Remaining quota')}</h2><div class="bar"><b id="reading">${stamp(1000 * p.at)}　${pct(p.n)}</b><small>100%</small></div>
  <svg class="plot" viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label="${t('残量の推移', 'Remaining quota')}">
  <path d="M0 0H800 M0 50H800 M0 100H800" stroke="var(--edge)" vector-effect="non-scaling-stroke" fill="none"/>
  <path d="${path}" fill="none" stroke="var(--fill)" stroke-width="2" vector-effect="non-scaling-stroke"/>
@@ -526,6 +644,7 @@
   }
   $('#bat').onclick = () => react(false);
   function draw() {
+    closePace();
     const views = {
       now: [t('残量', 'Quota'), overview],
       reset: [t('リセット予定', 'Resets'), resets],
@@ -608,8 +727,21 @@
     $('#error').textContent = '';
     $('#bat').classList.toggle('busy', pending || data.busy);
     if (!force && document.activeElement?.id === 'title') return;
+    // An expired reset or a stale reading must also retire its marker.
+    const expired = Array.from(document.querySelectorAll('[data-pace]')).some((btn) => {
+      const a = accounts().find((a) => a.id === btn.dataset.pace);
+      const l = a?.limits.find((l) => l.window === btn.dataset.window);
+      const pace = l && quotaPace(a, l, Date.now());
+      if (!pace) return true;
+      const tick = btn.querySelector('.tick');
+      const target = 100 - pace.elapsed;
+      tick.style.left = target + '%';
+      btn.querySelector('.stripe').style.width = Math.max(0, target - l.remainingPercent) + '%';
+      return false;
+    });
     if (
       force ||
+      expired ||
       changed ||
       (old?.busy && !next.busy) ||
       JSON.stringify([old?.prefs, old?.watches, old?.jobs]) !==
@@ -620,8 +752,15 @@
         if (seq !== request) return;
         history = samples || [];
       }
+      const open = anchor?.dataset;
       draw();
-    }
+      if (open) {
+        const btn = Array.from(document.querySelectorAll('[data-pace]')).find(
+          (b) => b.dataset.pace === open.pace && b.dataset.window === open.window,
+        );
+        if (btn) openPace(btn);
+      }
+    } else if (anchor && !panel.contains(document.activeElement)) showPace(anchor);
   }
   async function operate(fn) {
     if (pending) return;
@@ -652,6 +791,15 @@
     const d = btn.dataset;
     if (!data) {
       load(true).catch(failure);
+      return;
+    }
+    if (d.pace) return openPace(btn);
+    if (d.dismiss !== undefined) return closePace(true);
+    if (d.rate !== undefined) {
+      recentPace = d.rate === '1';
+      if (anchor) showPace(anchor);
+      else draw();
+      document.querySelector('[data-rate="' + d.rate + '"]')?.focus({ preventScroll: true });
       return;
     }
     if (d.tab) {

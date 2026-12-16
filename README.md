@@ -39,6 +39,10 @@ Windows tray icons have a fixed square shape. With the default `stack` layout, o
 
 Left-click the battery for a quick view. Weekly reset dates, weekdays, local times and countdowns appear beside each account. A missing deadline stays unknown. Choose an account, pin the floating widget or open the dashboard. macOS uses a popover and a floating panel. Windows uses Edge app windows and falls back to a normal browser tab without pinning when Edge is unavailable.
 
+A tick on each five-hour and weekly bar shows how much would remain at an even pace. Green past the tick is extra headroom. Stripes show how far consumption is ahead. Click the bar to see usage and its projection. Click again, click outside or press Escape to close. The dashboard also shows the chart in **Reports**.
+
+**Since start** uses the average through the latest reading, counting back five or 168 hours from reset regardless of working days. **Recent** uses observations over 20–35 minutes in this period. The dashed projection stops at 100% or reset.
+
 - Under **Settings → Icon → Quick view** or dashboard **Preferences**, choose **Focus on one** (default) or **Compare all**. In the comparison list, click an account name to expand forecast details and recovery alerts.
 - Pick a duration to check every reported limit. Estimates require at least three distinct readings spanning 20–35 minutes in one reset period and a measurable drop. Old history still works in charts. The battery continues to show service readings.
 - Choose working days, Classic Pixel, Minimal, Compact or Retro LCD under **Preferences**. The bat reacts to refreshes, resets, clicks and the calendar independently of your balance.

@@ -10,6 +10,9 @@ import (
 //go:embed planner.html
 var plannerHTML string
 
+//go:embed pace.js
+var paceJS string
+
 //go:embed planner.js
 var plannerJS string
 
@@ -25,6 +28,6 @@ func PlannerViews(mux *http.ServeMux) {
 	mux.HandleFunc("GET /planner/app.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		io.WriteString(w, plannerJS)
+		io.WriteString(w, paceJS+"\n"+plannerJS)
 	})
 }

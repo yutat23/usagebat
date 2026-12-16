@@ -86,7 +86,7 @@ nav button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shado
 .widget .weekly-reset{margin-top:4px}
 .entry .weekly-reset [data-until]{margin-left:auto}
 .entry time .weekly-reset [data-until]{margin-left:0}
-.track{height:12px;background:var(--soft);position:relative;mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%);-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)}
+.track{display:block;height:12px;background:var(--soft);position:relative;mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%);-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)}
 .track i{background:var(--fill);display:block;height:100%}
 [data-theme=minimal] .track,[data-theme=compact] .track{mask:none;-webkit-mask:none;border-radius:8px;height:6px}
 [data-theme=compact] .entry{padding:6px 0}
@@ -160,6 +160,33 @@ footer button{font-size:12px}
  .entry{flex-wrap:wrap;gap:6px}
  nav button{font-size:12px;padding:6px}
 }
+.pace-meter{position:relative;padding:6px 0;background:transparent;width:100%;min-width:0}
+.pace-meter:hover,.pace-meter[aria-expanded=true]{outline:1px solid var(--accent);outline-offset:2px}
+.pace-meter .track{display:block}
+.pace-meter .tick,.pace-meter .stripe{position:absolute;top:6px;bottom:6px}
+.pace-meter .tick{width:2px;top:2px;bottom:2px;background:var(--ink);box-shadow:0 0 0 1px var(--paper);margin-left:-1px;border-radius:2px}
+.pace-meter .stripe{background:repeating-linear-gradient(125deg,#de974c 0 2px,transparent 2px 4px)}
+:root{--prediction:#4861bd}
+@media(prefers-color-scheme:dark){:root{--prediction:#a7bbff}}
+body[data-theme=lcd]{--prediction:#304d84}
+#pace-panel{position:fixed;z-index:5;width:min(354px,calc(100vw - 12px));padding:11px 15px;background:var(--paper);border:1px solid var(--edge);border-radius:14px;box-shadow:0 6px 26px #122b3940;max-height:calc(100vh - 12px);overflow:auto}
+#pace-panel strong{min-width:0;flex:1;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#pace-panel button,.pace-options button{font-size:12px;padding:4px 9px}
+#pace-panel [data-dismiss]{font:18px/22px sans-serif;padding:0;width:22px;border-radius:50%}
+.pace-plot{position:relative;height:180px;margin:16px 6px 7px 39px}
+#pace-panel .pace-plot{height:90px}
+.pace-plot svg{position:absolute;width:100%;height:100%;overflow:visible}
+.pace-plot path{vector-effect:non-scaling-stroke;fill:none}
+.pace-plot small{white-space:nowrap;position:absolute;right:calc(100% + 6px);line-height:1;transform:translateY(-50%);top:0}
+.pace-plot small:nth-last-child(2){top:50%}
+.pace-plot small:last-child{top:100%}
+.pace-plot .point{position:absolute;transform:translate(-50%,50%);background:var(--fill);width:9px;height:9px;border:1px solid var(--paper);border-radius:50%}
+.pace-plot .predicted{background:var(--prediction)}
+.pace-dates{margin-left:36px}
+.pace-result{margin:7px 0;padding-top:6px;border-top:1px solid var(--edge);font-size:13px}
+.pace-result b{color:var(--prediction);font-size:16px}
+.pace-options{gap:5px}
+@media(max-height:560px){#pace-panel .pace-plot{height:64px}#pace-panel{padding-block:7px}}
 </style>
 <script src="/planner/app.js" defer></script>
 </head>
@@ -175,4 +202,5 @@ footer button{font-size:12px}
 <div id="content" aria-live="polite"></div>
 <footer></footer>
 </main>
+<aside id="pace-panel" hidden></aside>
 </body></html>
