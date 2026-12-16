@@ -110,6 +110,20 @@ func TestSwitcherIsolation(t *testing.T) {
 	}
 }
 
+func TestSwitcherHomeAlias(t *testing.T) {
+	path, cfg := switcherFixture(t)
+	writeSwitcher(t, path, "one")
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(ProfileHome(cfg.Profiles[0]), alias); err != nil {
+		t.Skip(err)
+	}
+	cfg.Profiles = append([]config.Profile{{Path: alias}}, cfg.Profiles...)
+	ps := Providers(cfg)
+	if len(ps) != 2 || ps[0].store != path || ps[1].store != path {
+		t.Fatal("shared home was counted twice or used the wrong store")
+	}
+}
+
 func TestSwitcherInvalidStore(t *testing.T) {
 	path, cfg := switcherFixture(t)
 	for _, s := range []string{"", `{"version":1,"accounts":[]}`, `{"version":1,"accounts":[{"id":"a"},{"id":"a"}]}`, `{"version":1,"active_account_id":"one","masked_account_ids":["one"],"accounts":[{"id":"one","auth_mode":"chat_g_p_t"}]}`, `{"version":1,"active_account_id":"one","accounts":[{"id":"one","auth_mode":"chat_g_p_t","email":"x"},{"id":"two","auth_mode":"chat_g_p_t","email":"X"}]}`} {
@@ -123,6 +137,7 @@ func TestSwitcherInvalidStore(t *testing.T) {
 		}
 	}
 }
+
 func TestVerifySwitcherIdentity(t *testing.T) {
 	for _, email := range []string{"one@example.org", "two@example.org", ""} {
 		var buf bytes.Buffer

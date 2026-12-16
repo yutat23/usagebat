@@ -7,6 +7,7 @@ import (
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/i18n"
 	"github.com/yutat23/usagebat/internal/model"
+	"github.com/yutat23/usagebat/internal/provider/codex"
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
@@ -186,7 +187,7 @@ func profileSections(kind profileKind, snap *model.Snapshot, p i18n.Printer, f f
 	for index, profile := range kind.profiles {
 		name := profileName(kind, profile, index, snap)
 		section := webui.Section{Title: name}
-		standard := kind.switcher && kind.resolve(profile) == kind.resolve(config.Profile{Path: "~/.codex"})
+		standard := kind.switcher && codex.SwitcherHome(kind.resolve(profile)) != ""
 		if standard {
 			section.Rows = append(section.Rows, webui.Row{Kind: webui.KindStatus, Label: p.T("switcherHome")})
 		} else {

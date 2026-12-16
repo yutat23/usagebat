@@ -36,8 +36,27 @@ type switcherAccount struct {
 	active    bool
 }
 
-const switcherUnavailable = "Codex Switcher account unavailable"
+const switcherUnavailable = "Check Codex Switcher accounts and restart usagebat"
 const switcherUnverified = "Could not verify the active Codex Switcher account"
+
+// SwitcherHome returns the standard path even if a profile uses a directory
+// alias or different casing. Always locate the store relative to the user.
+func SwitcherHome(home string) string {
+	user, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	standard := filepath.Join(user, ".codex")
+	if home == standard {
+		return standard
+	}
+	a, errA := os.Stat(home)
+	b, errB := os.Stat(standard)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return standard
+	}
+	return ""
+}
 
 func emailKey(email string) [32]byte {
 	return sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))

@@ -456,6 +456,21 @@ func TestSleepGapAsksForLiveFigures(t *testing.T) {
 	}
 }
 
+func TestSwitcherInactiveOnlyKeepsMenuReachable(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sources.Codex.Switcher = true
+	a := app{backend: &stubBackend{layout: tray.LayoutStrip}}
+	snap := &model.Snapshot{Sources: []model.SourceStatus{
+		{ID: "codex:sw-111111111111111111111111", Short: "C1", Switcher: "inactive"},
+	}}
+	if len(a.iconCells(cfg, snap)) != 0 {
+		t.Fatal("inactive account included in alert gauges")
+	}
+	if icon := a.renderIcon(cfg, snap); icon.WidthPt <= cfg.IconGeometry().DotSize || len(icon.Bytes) == 0 {
+		t.Fatal("missing tray icon when all visible accounts are inactive")
+	}
+}
+
 // stubBackend records what the tray was told to do.
 type stubBackend struct {
 	mu     sync.Mutex

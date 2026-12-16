@@ -49,9 +49,8 @@ func Providers(cfg *config.Codex) []*Provider {
 		return []*Provider{{label: "Codex", hint: unconfiguredHint()}}
 	}
 	out := make([]*Provider, 0, len(resolved))
-	user, _ := os.UserHomeDir()
 	for _, r := range resolved {
-		if cfg.Switcher && user != "" && r.home == filepath.Join(user, ".codex") {
+		if r.switcher {
 			out = append(out, switcherProviders(r.home, cfg)...)
 			continue
 		}
@@ -80,10 +79,6 @@ func labelFor(home string) string {
 	return "Codex (" + shortenHome(home) + ")"
 }
 
-// ID implements provider.Provider. Two profiles commonly share a directory
-// name (~/work/.codex alongside ~/personal/.codex), and identical IDs would
-// aggregate two accounts' quotas into one battery, so the full path is hashed
-// into the suffix.
 // ActivityDir is the rollout root for this account.
 func (p *Provider) ActivityDir() string {
 	if p.home == "" || p.switcher != nil {
@@ -92,6 +87,7 @@ func (p *Provider) ActivityDir() string {
 	return filepath.Join(p.home, "sessions")
 }
 
+// ID keeps Switcher registrations and same-named directories separate.
 func (p *Provider) ID() string {
 	if p.switcher != nil {
 		return p.switcher.source
@@ -344,8 +340,9 @@ func defaultHome() (string, error) {
 // second account, and adopting one the user never named would put someone
 // else's quota on their menu bar.
 type resolvedProfile struct {
-	home    string
-	profile config.Profile
+	home     string
+	profile  config.Profile
+	switcher bool
 }
 
 func resolveProfiles(cfg *config.Codex) []resolvedProfile {
@@ -356,14 +353,20 @@ func resolveProfiles(cfg *config.Codex) []resolvedProfile {
 			return
 		}
 		abs, err := filepath.Abs(expandHome(dir))
-		if err != nil || seen[abs] {
+		if err != nil {
 			return
 		}
-		if !hasSessions(abs) {
+		switcher := false
+		if cfg.Switcher {
+			if home := SwitcherHome(abs); home != "" {
+				abs, switcher = home, true
+			}
+		}
+		if seen[abs] || !hasSessions(abs) {
 			return
 		}
 		seen[abs] = true
-		out = append(out, resolvedProfile{home: abs, profile: profile})
+		out = append(out, resolvedProfile{home: abs, profile: profile, switcher: switcher})
 	}
 
 	for _, profile := range cfg.Profiles {
