@@ -125,8 +125,9 @@ func (t Tokens) Total() int64 {
 
 // SourceStatus is everything one provider knows right now.
 type SourceStatus struct {
-	ID   string // provider family or profile ID
-	Name string // display name, may include the directory a value came from
+	Switcher string // active or inactive for a verified Switcher profile
+	ID       string // provider family or profile ID
+	Name     string // display name, may include the directory a value came from
 	// Short is the one or two characters the icon has room for when several
 	// accounts of one service are drawn. Empty means the caller should derive
 	// one from Name.

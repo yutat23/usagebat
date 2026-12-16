@@ -26,6 +26,10 @@ import (
 // CLI uses for /status. Rollout files are intentionally only a fallback: the
 // newest file can belong to a session that stopped before a limit reset.
 func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) {
+	return readLive(ctx, bin, home, nil)
+}
+
+func readLive(ctx context.Context, bin, home string, expected *[32]byte) (*rateLimits, error) {
 	cmd := exec.CommandContext(ctx, bin, "app-server", "--stdio")
 	hiddenprocess.Configure(cmd)
 	cmd.Dir = os.TempDir()
@@ -89,6 +93,9 @@ func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) 
 	if err := enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
 		return nil, err
 	}
+	if expected != nil && !verifyAccount(enc, dec, 3, *expected) {
+		return nil, errors.New(switcherUnverified)
+	}
 	if err := enc.Encode(map[string]any{
 		"id": 2, "method": "account/rateLimits/read", "params": nil,
 	}); err != nil {
@@ -98,7 +105,21 @@ func liveRateLimits(ctx context.Context, bin, home string) (*rateLimits, error) 
 	if err != nil {
 		return nil, failed(err)
 	}
+	if expected != nil && !verifyAccount(enc, dec, 4, *expected) {
+		return nil, errors.New(switcherUnverified)
+	}
 	return parseLiveRateLimits(result)
+}
+
+// Bind both identity checks to the app-server process serving the reading.
+// Never request proactive token refresh or send an identity over RPC.
+func verifyAccount(enc *json.Encoder, dec *json.Decoder, id int, expected [32]byte) bool {
+	if enc.Encode(map[string]any{"method": "account/read", "id": id, "params": map[string]bool{"refreshToken": false}}) != nil {
+		return false
+	}
+	result, err := waitResponse(dec, id)
+	var info struct{ Account struct{ Type, Email string } }
+	return err == nil && json.Unmarshal(result, &info) == nil && info.Account.Type == "chatgpt" && strings.TrimSpace(info.Account.Email) != "" && emailKey(info.Account.Email) == expected
 }
 
 // lockedBuffer is a bytes.Buffer that tolerates being read while the writer

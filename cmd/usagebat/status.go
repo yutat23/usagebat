@@ -48,7 +48,10 @@ func statusReport(cfg *config.Config, snap *model.Snapshot, now time.Time) statu
 		family := sourceFamily(src.ID)
 		account := status.Account{
 			ID: src.ID, Service: family, ServiceName: serviceName(family), Name: src.Name,
-			Pending: src.Pending, Error: src.Err, Limits: []status.Limit{},
+			Switcher: src.Switcher, Pending: src.Pending, Error: src.Err, Limits: []status.Limit{},
+		}
+		if src.Switcher != "" {
+			account.SwitcherShort = src.Short
 		}
 		if account.Name == "" {
 			account.Name = account.ServiceName

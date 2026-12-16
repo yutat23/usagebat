@@ -30,6 +30,9 @@ func WriteText(w io.Writer, r Report, now time.Time) error {
 			b.WriteString(" [" + account.ID + "]")
 		}
 		b.WriteString("\n")
+		if account.Switcher != "" {
+			b.WriteString("  Codex Switcher: " + account.Switcher + "\n")
+		}
 		if account.Pending {
 			b.WriteString("  still being read for the first time\n")
 		}

@@ -26,12 +26,7 @@ const tailBytes = 1 << 20
 // scanFiles bounds how many recent rollout files are opened per refresh.
 const scanFiles = 8
 
-// Provider reads one CODEX_HOME directory.
-//
-// One instance per home, rather than one instance merging several: separate
-// homes are separate accounts with separate quotas, and collapsing them into a
-// single number would show a limit that belongs to whichever account happened
-// to be used last.
+// Provider reads one Codex home, optionally restricted to one Switcher account.
 type Provider struct {
 	home           string
 	short          string
@@ -40,10 +35,12 @@ type Provider struct {
 	timeoutSeconds int
 	live           func(context.Context, string, string) (*rateLimits, error)
 	// hint explains what to configure when no home was found at all.
-	hint string
+	hint     string
+	switcher *switcherAccount
+	store    string
 }
 
-// Providers builds one provider per configured home. When nothing resolves it
+// Providers builds one reader per home or Switcher account. When nothing resolves it
 // still returns a single provider, so the menu can say why instead of silently
 // omitting Codex.
 func Providers(cfg *config.Codex) []*Provider {
@@ -52,7 +49,12 @@ func Providers(cfg *config.Codex) []*Provider {
 		return []*Provider{{label: "Codex", hint: unconfiguredHint()}}
 	}
 	out := make([]*Provider, 0, len(resolved))
+	user, _ := os.UserHomeDir()
 	for _, r := range resolved {
+		if cfg.Switcher && user != "" && r.home == filepath.Join(user, ".codex") {
+			out = append(out, switcherProviders(r.home, cfg)...)
+			continue
+		}
 		label := r.profile.Label
 		if label == "" {
 			label = labelFor(r.home)
@@ -84,13 +86,16 @@ func labelFor(home string) string {
 // into the suffix.
 // ActivityDir is the rollout root for this account.
 func (p *Provider) ActivityDir() string {
-	if p.home == "" {
+	if p.home == "" || p.switcher != nil {
 		return ""
 	}
 	return filepath.Join(p.home, "sessions")
 }
 
 func (p *Provider) ID() string {
+	if p.switcher != nil {
+		return p.switcher.source
+	}
 	if p.home == "" {
 		return "codex"
 	}
@@ -164,6 +169,13 @@ func (b *bucket) resetsAt(observedAt time.Time) time.Time {
 
 // Collect implements provider.Provider.
 func (p *Provider) Collect(now time.Time) model.SourceStatus {
+	if p.switcher != nil {
+		return p.collectSwitcher(now)
+	}
+	return p.collect(now)
+}
+
+func (p *Provider) collect(now time.Time) model.SourceStatus {
 	st := model.SourceStatus{
 		ID:        p.ID(),
 		Name:      p.label,
@@ -180,7 +192,12 @@ func (p *Provider) Collect(now time.Time) model.SourceStatus {
 
 	// Keep reading the newest rollout for the optional per-session token tally,
 	// but never let it override a live account snapshot.
-	best, observedAt, logErr := latestRateLimitEvent(p.home)
+	var best *event
+	var observedAt time.Time
+	var logErr error
+	if p.switcher == nil {
+		best, observedAt, logErr = latestRateLimitEvent(p.home)
+	}
 	var rl *rateLimits
 	liveUsed := false
 	var liveErr error

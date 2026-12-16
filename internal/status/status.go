@@ -35,6 +35,8 @@ type Report struct {
 
 // Account is one signed-in account of one service.
 type Account struct {
+	Switcher      string `json:"switcher,omitempty"`
+	SwitcherShort string `json:"switcherShort,omitempty"`
 	// ID is stable across runs: "claude-code", or "codex:work" for a second
 	// account. Service is the family it belongs to.
 	ID          string `json:"id"`
