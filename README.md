@@ -139,6 +139,14 @@ If the installed Codex version cannot provide a live snapshot, usagebat can fall
 
 When the Codex app server provides earned rate-limit resets, usagebat shows the authoritative available count and the earliest detailed expiry. Expiration notifications never consume a reset and do not create a Codex session.
 
+#### Multiple accounts in Codex Switcher
+
+Choose **Settings → Codex → Codex Switcher → Separate** to opt in for a configured `~/.codex` home. Switch accounts as usual. The next refresh records the account marked **In use**. You can also click **Refresh**. Edit the display names in usagebat. Restart usagebat after adding, removing or masking accounts in Switcher.
+
+- Each account has its own history, weekly reports, projections and alerts. Inactive accounts show their last recorded balance and timestamp when history is available. Old balances stay out of forecasts and alerts. Earlier directory-based history keeps its original ID.
+- usagebat reads account metadata from `~/.codex-switcher/accounts.json` and asks the Codex CLI for the selected account only. It checks the login before and after the reading. Mismatches, duplicate email addresses and masked accounts are skipped. Shared session logs are excluded from quota fallback and per-account token analysis.
+- usagebat leaves Switcher settings and sign-in files alone and never launches its web server. History uses a hash of the registration ID and stores no email addresses or authentication tokens. Separate Codex home directories continue to work as before.
+
 ### Claude Code
 
 Current Claude Code versions cache service-reported utilization in `~/.claude.json`. usagebat reads the 5-hour and weekly figures, reset times, and any additional limits actually present in that cache. Additional profiles use their own `CLAUDE_CONFIG_DIR`, cache, and `projects` directory.

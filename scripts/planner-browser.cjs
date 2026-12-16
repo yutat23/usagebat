@@ -63,6 +63,9 @@ async function check(browser) {
   const url = new URL(page.url());
   await page.setViewportSize({ width: 1110, height: 780 });
   await page.goto(url.origin + '/');
+  await page.click('#tab-service-codex');
+  await page.waitForSelector('[value="setting:codex.switcher=false"][aria-checked=true]');
+  await capture('switcher-settings');
   await page.click('#tab-icon');
   const layout = (on) => '[value="setting:planner.compareAccounts=' + on + '"]';
   assert.equal(await page.getAttribute(layout(false), 'aria-checked'), 'true');
@@ -162,6 +165,41 @@ async function check(browser) {
   await capture('widget');
   await page.setViewportSize({ width: 350, height: 385 });
   await capture('pinned');
+  // Switching changes which account has live bars, never the owner of history.
+  const switcherData = async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.prefs.compareAccounts = true;
+    const active = json.report.accounts.find((a) => a.service === 'codex');
+    active.name = 'Codex 1';
+    active.switcher = 'active';
+    active.switcherShort = 'C1';
+    const id = 'codex:sw-000000000000000000000002';
+    json.report.accounts.splice(json.report.accounts.indexOf(active) + 1, 0, {
+      id,
+      service: 'codex',
+      name: 'Home',
+      switcher: 'inactive',
+      switcherShort: 'C2',
+      limits: [],
+    });
+    json.previous = { [id]: { t: Math.floor(Date.now() / 1000) - 5000, e: [{ s: id, w: 'weekly', r: 65 }] } };
+    json.plans.push({ id, limits: [], result: 'unknown' });
+    await route.fulfill({ response: res, json });
+  };
+  await page.route('**/planner/data?*', switcherData);
+  await page.setViewportSize({ width: 404, height: 605 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(url.origin + '/planner/popup');
+  await page.waitForSelector('[data-expand=codex]');
+  assert.match(await page.locator('[data-expand=codex]').innerText(), /使用中/);
+  const inactive = page.locator('.comparison', { hasText: 'Home' });
+  assert.match(await inactive.innerText(), /前回の残量.*65%/);
+  assert.equal(await inactive.locator('.gauge').count(), 0);
+  await capture('switcher');
+  await tab('work');
+  assert.doesNotMatch(await page.locator('#owner').innerText(), /Home/);
+  await page.unroute('**/planner/data?*', switcherData);
   // Weekly reset availability is independent of both forecasts and the working-day budget.
   await page.route('**/planner/data?*', async (route) => {
     const res = await route.fetch();

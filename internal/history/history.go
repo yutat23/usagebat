@@ -80,10 +80,12 @@ type Recorder struct {
 	path string
 	opts Options
 
-	recent     []Sample
-	recentFrom time.Time
-	lastSample time.Time
-	lastPrune  time.Time
+	lastBySource map[string]Sample
+	recent       []Sample
+	recentFrom   time.Time
+	lastSample   time.Time
+	lastActive   string
+	lastPrune    time.Time
 }
 
 // DefaultPath is where samples are kept, beside the rest of usagebat's state.
@@ -134,8 +136,10 @@ func (r *Recorder) Clear() error {
 	if err := os.Remove(r.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	r.lastBySource = nil
 	r.recent = nil
 	r.lastSample = time.Time{}
+	r.lastActive = ""
 	return nil
 }
 
@@ -148,8 +152,21 @@ func (r *Recorder) Observe(snap *model.Snapshot, now time.Time) (bool, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.lastSample.IsZero() && now.Sub(r.lastSample) < r.opts.Interval {
-		return false, nil
+	// Keep the first observation after a switch without increasing the
+	// sampling rate for other services or delaying their next sample.
+	var active model.SourceStatus
+	for _, src := range snap.Sources {
+		if src.Switcher == "active" {
+			active = src
+			break
+		}
+	}
+	extra := !r.lastSample.IsZero() && now.Sub(r.lastSample) < r.opts.Interval
+	if extra {
+		if active.ID == "" || active.ID == r.lastActive {
+			return false, nil
+		}
+		snap = &model.Snapshot{Sources: []model.SourceStatus{active}}
 	}
 	sample := build(snap, now)
 	if len(sample.Entries) == 0 {
@@ -159,7 +176,15 @@ func (r *Recorder) Observe(snap *model.Snapshot, now time.Time) (bool, error) {
 	if err := r.append(sample); err != nil {
 		return false, err
 	}
-	r.lastSample = now
+	if !extra {
+		r.lastSample = now
+	}
+	if active.ID != "" {
+		r.lastActive = active.ID
+	}
+	if r.lastBySource != nil {
+		r.remember(sample)
+	}
 	if r.recent != nil {
 		cutoff := now.Add(-2 * time.Hour)
 		start := sort.Search(len(r.recent), func(i int) bool { return r.recent[i].At >= cutoff.Unix() })
@@ -335,6 +360,40 @@ func (r *Recorder) rewrite(samples []Sample) error {
 		return err
 	}
 	return nil
+}
+
+// Last returns the most recent recorded sample for this source only. Keep
+// historical readings separate from live limits and notification inputs.
+func (r *Recorder) Last(source string, now time.Time) Sample {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cutoff := now.Add(-r.opts.Retention)
+	if r.lastBySource == nil {
+		samples, err := r.loadLocked(cutoff, now)
+		if err != nil {
+			return Sample{}
+		}
+		r.lastBySource = map[string]Sample{}
+		for _, s := range samples {
+			r.remember(s)
+		}
+	}
+	s := r.lastBySource[source]
+	if s.At < cutoff.Unix() || s.At > now.Unix() {
+		return Sample{}
+	}
+	return s
+}
+
+func (r *Recorder) remember(s Sample) {
+	for _, e := range s.Entries {
+		r.lastBySource[e.Source] = Sample{At: s.At}
+	}
+	for _, e := range s.Entries {
+		latest := r.lastBySource[e.Source]
+		latest.Entries = append(latest.Entries, e)
+		r.lastBySource[e.Source] = latest
+	}
 }
 
 // Recent avoids decoding the full archive on every widget refresh. The

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/i18n"
@@ -29,6 +30,25 @@ func (a *app) serviceSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 
 	if collect {
 		out = append(out, iconSection(cfg, snap, p, family))
+	}
+	if family == model.SourceCodex {
+		sec := webui.Section{Title: p.T("switcherTitle")}
+		sec.Rows = append(sec.Rows, segment(p.T("switcherMode"), p.T("switcherDetail"), []webui.Option{
+			{Value: settingChoice("codex.switcher", "false"), Label: p.T("switcherOff"), Checked: !editable.CodexSwitcher},
+			{Value: settingChoice("codex.switcher", "true"), Label: p.T("switcherOn"), Checked: editable.CodexSwitcher},
+		}))
+		if editable.CodexSwitcher {
+			for _, src := range snap.Sources {
+				if strings.HasPrefix(src.ID, "codex:sw-") && !src.Pending {
+					detail := p.T("switcherAlias")
+					if src.Switcher != "" {
+						detail += " · " + p.T("switcher."+src.Switcher)
+					}
+					sec.Rows = append(sec.Rows, f.input("codex.switcherLabels."+src.ID, src.Short, src.Name, "text", "", "", detail))
+				}
+			}
+		}
+		out = append(out, sec)
 	}
 	if kind, ok := profileKinds(editable, p)[family]; ok {
 		out = append(out, profileSections(kind, snap, p, f)...)
@@ -166,13 +186,22 @@ func profileSections(kind profileKind, snap *model.Snapshot, p i18n.Printer, f f
 	for index, profile := range kind.profiles {
 		name := profileName(kind, profile, index, snap)
 		section := webui.Section{Title: name}
-		section.Rows = append(section.Rows, profileStatus(kind, profile, snap, p))
+		standard := kind.switcher && kind.resolve(profile) == kind.resolve(config.Profile{Path: "~/.codex"})
+		if standard {
+			section.Rows = append(section.Rows, webui.Row{Kind: webui.KindStatus, Label: p.T("switcherHome")})
+		} else {
+			section.Rows = append(section.Rows, profileStatus(kind, profile, snap, p))
+		}
 		prefix := fmt.Sprintf("%s.profiles.%d.", kind.settingPrefix, index)
 		section.Rows = append(section.Rows,
 			f.input(prefix+"path", p.T("profilePath"), profile.Path, "text", "", "", kind.pathDetail),
-			f.input(prefix+"label", p.T("profileLabel"), profile.Label, "text", "", "", p.T("profileLabelDetail")),
-			f.input(prefix+"short", p.T("profileShort"), profile.Short, "text", "", "", p.T("profileShortDetail")),
 		)
+		if !standard {
+			section.Rows = append(section.Rows,
+				f.input(prefix+"label", p.T("profileLabel"), profile.Label, "text", "", "", p.T("profileLabelDetail")),
+				f.input(prefix+"short", p.T("profileShort"), profile.Short, "text", "", "", p.T("profileShortDetail")),
+			)
+		}
 		if n > 1 {
 			section.Tools = []webui.Row{{
 				Kind: webui.KindButtons, Label: name, Heavy: true,

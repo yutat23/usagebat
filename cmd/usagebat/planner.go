@@ -93,7 +93,17 @@ func (a *app) plannerHandler() http.Handler {
 		if a.notifier != nil {
 			watches = a.notifier.Watches()
 		}
-		return object{"lang": i18n.New(cfg.LanguageSetting()).Language(), "report": report, "prefs": prefs,
+		previous := map[string]history.Sample{}
+		if rec := a.historyRecorder(); rec != nil && cfg.HistorySettings().Enabled {
+			for _, acc := range report.Accounts {
+				if acc.Switcher == "inactive" {
+					if s := rec.Last(acc.ID, now); s.At > 0 {
+						previous[acc.ID] = s
+					}
+				}
+			}
+		}
+		return object{"lang": i18n.New(cfg.LanguageSetting()).Language(), "report": report, "prefs": prefs, "previous": previous,
 			"plans": a.plans(report, now, time.Duration(minutes)*time.Minute), "watches": watches, "jobs": jobs,
 			"history": cfg.HistorySettings(), "now": now, "busy": a.collecting.Load()}, nil
 	})

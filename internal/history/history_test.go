@@ -228,3 +228,39 @@ func TestRecentCacheFollowsAppendAndClear(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestSwitcherFirstReadingAndLast(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	r := NewAt(path, Options{Interval: 5 * time.Minute})
+	start := time.Now().Truncate(time.Second)
+	observe := func(m int, id string, left float64, want bool) {
+		t.Helper()
+		snap := snapshotAt(left, 0)
+		snap.Sources[0].ID = id
+		snap.Sources[0].Switcher = "active"
+		snap.Sources = append(snap.Sources, snapshotAt(80, 0).Sources[0])
+		if wrote, err := r.Observe(snap, start.Add(time.Duration(m)*time.Minute)); err != nil || wrote != want {
+			t.Fatalf("minute %d: %v %v", m, wrote, err)
+		}
+	}
+	observe(0, "a", 48, true)
+	observe(1, "b", 92, true)
+	observe(2, "b", 89, false)
+	now := start.Add(6 * time.Minute)
+	if s := r.Last("a", now); len(s.Entries) != 1 || s.Entries[0].Remaining != 48 {
+		t.Fatal(s)
+	}
+	observe(5, "b", 81, true)
+	for _, reader := range []*Recorder{r, NewAt(path, Options{})} {
+		if s := reader.Last("b", now); len(s.Entries) != 1 || s.Entries[0].Remaining != 81 {
+			t.Fatal(s)
+		}
+		samples, err := reader.Load(start, now)
+		if err != nil || len(samples) != 3 || len(samples[1].Entries) != 1 {
+			t.Fatal(samples, err)
+		}
+	}
+	if err := r.Clear(); err != nil || len(r.Last("a", now).Entries) != 0 {
+		t.Fatal("clear left a cached reading")
+	}
+}

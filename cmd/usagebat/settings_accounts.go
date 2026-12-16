@@ -26,6 +26,7 @@ type profileKind struct {
 	example       string
 	accountTitle  string
 	pathDetail    string
+	switcher      bool
 	profiles      []config.Profile
 	candidates    []string
 	// resolve is the directory a profile reads; id the source id its
@@ -45,7 +46,7 @@ func profileKinds(editable config.Editable, p i18n.Printer) map[string]profileKi
 		model.SourceCodex: {
 			family: model.SourceCodex, settingPrefix: "codex", actionID: "profile",
 			example: "~/.codex-work", accountTitle: p.T("codexAccount"), pathDetail: p.T("profilePathDetail"),
-			profiles: editable.CodexProfiles, candidates: codex.Candidates(),
+			switcher: editable.CodexSwitcher, profiles: editable.CodexProfiles, candidates: codex.Candidates(),
 			resolve: codex.ProfileHome, id: codex.ProfileID,
 		},
 	}

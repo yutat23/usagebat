@@ -292,7 +292,7 @@ func (a *app) rebuild() {
 		case model.SourceCodex:
 			available[family] = codex.Available(&a.cfg.Sources.Codex)
 			if collect && available[family] {
-				// One provider per Codex home: separate homes are separate accounts.
+				// A shared Switcher home may represent multiple accounts.
 				for _, p := range codex.Providers(&a.cfg.Sources.Codex) {
 					a.providers = append(a.providers, p)
 				}
@@ -476,8 +476,12 @@ func serviceName(id string) string {
 func watchedGauges(cells []render.Cell) []notifyengine.Gauge {
 	var out []notifyengine.Gauge
 	for _, cell := range cells {
+		id, name := cell.Service, serviceName(cell.Service)
+		if cell.AccountID != "" {
+			id, name = cell.AccountID, cell.AccountName
+		}
 		out = append(out, notifyengine.Gauge{
-			Source: cell.Service, Name: serviceName(cell.Service),
+			Source: id, Name: name,
 			Window: cell.Status.Window, Status: cell.Status,
 		})
 	}
@@ -656,10 +660,14 @@ func displayCells(cfg *config.Config, snap *model.Snapshot) []render.Cell {
 			continue
 		}
 		for _, target := range displayTargets(snap, selected) {
+			source, found := findSource(snap, target)
+			if found && source.Switcher == "inactive" {
+				continue
+			}
 			// A target can name a whole service or one account of it. Naming an
 			// account draws it on its own with the configured abbreviation.
 			family, profile := sourceFamily(target), ""
-			if source, ok := findSource(snap, target); ok && (target != family || source.Short != "") {
+			if found && (target != family || source.Short != "") {
 				profile = profileAbbreviation(source)
 			}
 			aggregated := &model.Snapshot{Sources: snap.Sources}
@@ -680,9 +688,11 @@ func displayCells(cfg *config.Config, snap *model.Snapshot) []render.Cell {
 			for _, w := range windows {
 				st := aggregated.Icon[w]
 				st.Window = w
-				cells = append(cells, render.Cell{
-					Service: family, Period: w.Label(), Profile: profile, Status: st,
-				})
+				cell := render.Cell{Service: family, Period: w.Label(), Profile: profile, Status: st}
+				if source.Switcher == "active" {
+					cell.AccountID, cell.AccountName = source.ID, source.Name
+				}
+				cells = append(cells, cell)
 			}
 		}
 	}
@@ -846,6 +856,9 @@ func buildMenu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.P
 
 	for _, src := range snap.Sources {
 		name := src.Name
+		if src.Switcher != "" {
+			name += " · " + p.T("switcher."+src.Switcher)
+		}
 		if src.Note != "" {
 			name += "  —  " + p.TranslateNote(src.Note)
 		}
