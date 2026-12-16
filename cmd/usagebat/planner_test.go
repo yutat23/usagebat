@@ -205,3 +205,53 @@ func TestWorkRefreshIgnoresEarlierCollection(t *testing.T) {
 		t.Fatal("did not complete")
 	}
 }
+
+func TestSwitcherSettingsAndReports(t *testing.T) {
+	a := plannerFixture(t)
+	if a.cfg.EditableSettings().CodexSwitcher {
+		t.Fatal("must opt in")
+	}
+	const id = "codex:sw-1234567890abcdef12345678"
+	const other = "codex:sw-abcdef123456789012345678"
+	if err := a.applySetting(settingChoice("codex.switcher", "true"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.applySetting("setting:codex.switcherLabels."+id, "Work"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load()
+	if err != nil || !loaded.Sources.Codex.Switcher || loaded.Sources.Codex.SwitcherLabels[id] != "Work" {
+		t.Fatal("settings did not persist")
+	}
+	if err := a.cfg.SetEditableSetting("codex.switcherLabels.private", "private"); err == nil {
+		t.Fatal("accepted invalid key")
+	}
+	now := time.Now()
+	src := a.snap.Load().Sources[0]
+	src.ID, src.Name, src.Short, src.Switcher = id, "Work", "C1", "active"
+	idle := model.SourceStatus{ID: other, Name: "Home", Short: "C2", Switcher: "inactive"}
+	snap := &model.Snapshot{Sources: []model.SourceStatus{src, idle}, UpdatedAt: now}
+	a.snap.Store(snap)
+	cells := watchedGauges(displayCells(a.cfg, snap))
+	if len(cells) != 1 || cells[0].Source != id || cells[0].Name != "Work" {
+		t.Fatalf("gauges: %+v", cells)
+	}
+	prev := src
+	prev.ID = other
+	a.recorder = history.NewAt(filepath.Join(t.TempDir(), "history.jsonl"), history.Options{})
+	if _, err := a.recorder.Observe(&model.Snapshot{Sources: []model.SourceStatus{prev}}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	a.settings.Panel.ServeHTTP(w, httptest.NewRequest("GET", "/planner/data", nil))
+	var result struct {
+		Report   status.Report
+		Previous map[string]history.Sample
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Previous[other].Entries) != 2 || len(result.Report.Accounts[1].Limits) != 0 || result.Report.Accounts[1].Switcher != "inactive" {
+		t.Fatal("mixed historical and current readings")
+	}
+}

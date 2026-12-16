@@ -35,6 +35,15 @@ func (p Printer) Language() string { return p.lang }
 func (p Printer) Japanese() bool   { return p.lang == JA }
 
 var messages = map[string][2]string{
+	"switcherTitle":           {"Codex Switcher", "Codex Switcher"},
+	"switcherMode":            {"Separate accounts in ~/.codex", "~/.codex のアカウントを分ける"},
+	"switcherDetail":          {"Read the selected account only. Match Switcher metadata with Codex locally. Shared session logs are excluded. Restart after adding or removing accounts.", "Switcherの登録情報とCodexのログイン先を端末内で照合し、選択中の残量だけを取得します。共有ログは集計しません。登録の追加・削除後はusagebatを再起動してください。"},
+	"switcherOn":              {"Separate", "分ける"},
+	"switcherOff":             {"By directory", "フォルダ単位"},
+	"switcher.active":         {"In use", "使用中"},
+	"switcher.inactive":       {"Inactive", "未選択"},
+	"switcherAlias":           {"Display name in usagebat only", "usagebatでの表示名"},
+	"switcherHome":            {"Names are set in the Codex Switcher section.", "表示名はCodex Switcher欄で設定します。"},
 	"iconStyle":               {"Style", "表示方法"},
 	"modeBoth":                {"Battery + %", "バッテリー + %"},
 	"modeBattery":             {"Battery only", "バッテリーのみ"},

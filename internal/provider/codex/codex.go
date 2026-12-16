@@ -26,12 +26,7 @@ const tailBytes = 1 << 20
 // scanFiles bounds how many recent rollout files are opened per refresh.
 const scanFiles = 8
 
-// Provider reads one CODEX_HOME directory.
-//
-// One instance per home, rather than one instance merging several: separate
-// homes are separate accounts with separate quotas, and collapsing them into a
-// single number would show a limit that belongs to whichever account happened
-// to be used last.
+// Provider reads one Codex home, optionally restricted to one Switcher account.
 type Provider struct {
 	home           string
 	short          string
@@ -40,10 +35,12 @@ type Provider struct {
 	timeoutSeconds int
 	live           func(context.Context, string, string) (*rateLimits, error)
 	// hint explains what to configure when no home was found at all.
-	hint string
+	hint     string
+	switcher *switcherAccount
+	store    string
 }
 
-// Providers builds one provider per configured home. When nothing resolves it
+// Providers builds one reader per home or Switcher account. When nothing resolves it
 // still returns a single provider, so the menu can say why instead of silently
 // omitting Codex.
 func Providers(cfg *config.Codex) []*Provider {
@@ -53,6 +50,10 @@ func Providers(cfg *config.Codex) []*Provider {
 	}
 	out := make([]*Provider, 0, len(resolved))
 	for _, r := range resolved {
+		if r.switcher {
+			out = append(out, switcherProviders(r.home, cfg)...)
+			continue
+		}
 		label := r.profile.Label
 		if label == "" {
 			label = labelFor(r.home)
@@ -78,19 +79,19 @@ func labelFor(home string) string {
 	return "Codex (" + shortenHome(home) + ")"
 }
 
-// ID implements provider.Provider. Two profiles commonly share a directory
-// name (~/work/.codex alongside ~/personal/.codex), and identical IDs would
-// aggregate two accounts' quotas into one battery, so the full path is hashed
-// into the suffix.
 // ActivityDir is the rollout root for this account.
 func (p *Provider) ActivityDir() string {
-	if p.home == "" {
+	if p.home == "" || p.switcher != nil {
 		return ""
 	}
 	return filepath.Join(p.home, "sessions")
 }
 
+// ID keeps Switcher registrations and same-named directories separate.
 func (p *Provider) ID() string {
+	if p.switcher != nil {
+		return p.switcher.source
+	}
 	if p.home == "" {
 		return "codex"
 	}
@@ -164,6 +165,13 @@ func (b *bucket) resetsAt(observedAt time.Time) time.Time {
 
 // Collect implements provider.Provider.
 func (p *Provider) Collect(now time.Time) model.SourceStatus {
+	if p.switcher != nil {
+		return p.collectSwitcher(now)
+	}
+	return p.collect(now)
+}
+
+func (p *Provider) collect(now time.Time) model.SourceStatus {
 	st := model.SourceStatus{
 		ID:        p.ID(),
 		Name:      p.label,
@@ -180,7 +188,12 @@ func (p *Provider) Collect(now time.Time) model.SourceStatus {
 
 	// Keep reading the newest rollout for the optional per-session token tally,
 	// but never let it override a live account snapshot.
-	best, observedAt, logErr := latestRateLimitEvent(p.home)
+	var best *event
+	var observedAt time.Time
+	var logErr error
+	if p.switcher == nil {
+		best, observedAt, logErr = latestRateLimitEvent(p.home)
+	}
 	var rl *rateLimits
 	liveUsed := false
 	var liveErr error
@@ -327,8 +340,9 @@ func defaultHome() (string, error) {
 // second account, and adopting one the user never named would put someone
 // else's quota on their menu bar.
 type resolvedProfile struct {
-	home    string
-	profile config.Profile
+	home     string
+	profile  config.Profile
+	switcher bool
 }
 
 func resolveProfiles(cfg *config.Codex) []resolvedProfile {
@@ -339,14 +353,20 @@ func resolveProfiles(cfg *config.Codex) []resolvedProfile {
 			return
 		}
 		abs, err := filepath.Abs(expandHome(dir))
-		if err != nil || seen[abs] {
+		if err != nil {
 			return
 		}
-		if !hasSessions(abs) {
+		switcher := false
+		if cfg.Switcher {
+			if home := SwitcherHome(abs); home != "" {
+				abs, switcher = home, true
+			}
+		}
+		if seen[abs] || !hasSessions(abs) {
 			return
 		}
 		seen[abs] = true
-		out = append(out, resolvedProfile{home: abs, profile: profile})
+		out = append(out, resolvedProfile{home: abs, profile: profile, switcher: switcher})
 	}
 
 	for _, profile := range cfg.Profiles {

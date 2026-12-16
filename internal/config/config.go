@@ -227,7 +227,9 @@ type Weights struct {
 
 // Codex configures the live Codex reader and rollout-log fallback.
 type Codex struct {
-	Enabled bool `json:"enabled"`
+	Switcher       bool              `json:"switcher,omitempty"`
+	SwitcherLabels map[string]string `json:"switcherLabels,omitempty"`
+	Enabled        bool              `json:"enabled"`
 	// Path is the Codex CLI to run. Empty means auto-detect.
 	Path           string `json:"path"`
 	TimeoutSeconds int    `json:"timeoutSeconds"`
@@ -287,6 +289,7 @@ type Editable struct {
 	History        History
 	ClaudeProfiles []Profile
 	CodexProfiles  []Profile
+	CodexSwitcher  bool
 	// Connections are how each service is reached.
 	ClaudeCLIPath string
 	ClaudeTimeout int
@@ -1275,6 +1278,7 @@ func (c *Config) EditableSettings() Editable {
 		UpdateCheck:    c.UpdateCheck,
 		History:        c.History,
 		ClaudeProfiles: append([]Profile(nil), c.Sources.ClaudeCode.Profiles...),
+		CodexSwitcher:  c.Sources.Codex.Switcher,
 		CodexProfiles:  append([]Profile(nil), c.Sources.Codex.Profiles...),
 
 		ClaudeCLIPath:   c.Sources.ClaudeCode.UsageCommand.Path,
@@ -1382,6 +1386,12 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		}
 	case "claude.cliPath":
 		c.Sources.ClaudeCode.UsageCommand.Path = value
+	case "codex.switcher":
+		if value != "true" && value != "false" {
+			err = fmt.Errorf("invalid switcher option")
+		} else {
+			c.Sources.Codex.Switcher = value == "true"
+		}
 	case "codex.cliPath":
 		c.Sources.Codex.Path = value
 	case "claude.timeoutSeconds":
@@ -1419,6 +1429,21 @@ func (c *Config) SetEditableSetting(key, value string) error {
 }
 
 func (c *Config) setEditableColorOrProfile(key, value string) error {
+	if id, ok := strings.CutPrefix(key, "codex.switcherLabels."); ok {
+		suffix, ok := strings.CutPrefix(id, "codex:sw-")
+		if !ok || len(suffix) != 24 || strings.Trim(suffix, "0123456789abcdef") != "" || len([]rune(value)) > 64 || strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("invalid Switcher label")
+		}
+		if c.Sources.Codex.SwitcherLabels == nil {
+			c.Sources.Codex.SwitcherLabels = map[string]string{}
+		}
+		if value == "" {
+			delete(c.Sources.Codex.SwitcherLabels, id)
+		} else {
+			c.Sources.Codex.SwitcherLabels[id] = value
+		}
+		return nil
+	}
 	parts := strings.Split(key, ".")
 	if len(parts) == 3 && parts[0] == "colors" {
 		if !validHexColor(value) {

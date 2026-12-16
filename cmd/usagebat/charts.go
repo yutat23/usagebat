@@ -78,6 +78,9 @@ func statusTile(src model.SourceStatus, palette config.Colors, now time.Time, p 
 	} else {
 		row.Value = serviceName(family)
 	}
+	if src.Switcher != "" {
+		row.Lines = append(row.Lines, p.T("switcher."+src.Switcher))
+	}
 	if src.Pending {
 		row.Disabled, row.Lines = true, []string{p.T("fetching")}
 		return row

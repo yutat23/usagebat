@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-17
+
+- Compare remaining quota with elapsed time on five-hour and weekly bars. Click a bar to see actual usage and a projection through reset or until you reach the limit. Choose the average since the window began or the recent pace. The dashboard includes the same chart in Reports.
+- Keep separate quota histories, weekly reports and alerts for accounts sharing the standard Codex home. Choose **Settings → Codex → Codex Switcher → Separate** and give the accounts local names. Switch accounts as usual in Codex Switcher.
+- The selected account shows live quota. Inactive accounts show their last recorded balance and timestamp when available. Previous directory-based history stays intact. Shared session logs are excluded from per-account activity totals.
+
 ## 0.8.0 — 2026-12-12
 
 - Left-click for a quick view and right-click for the original menu. Pin the widget above other windows or open the dashboard. Choose Classic Pixel, Minimal, Compact or Retro LCD. The bat reacts to refreshes, resets and clicks, independently of quota.

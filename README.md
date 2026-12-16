@@ -35,7 +35,7 @@ Windows tray icons have a fixed square shape. With the default `stack` layout, o
 - Notifies once at 7 days and 24 hours before a banked reset expires
 - Follows the OS language or can be fixed to English or Japanese
 
-## Planning a session in 0.8.0
+## Planning a session in 0.9.0
 
 Left-click the battery for a quick view. Weekly reset dates, weekdays, local times and countdowns appear beside each account. A missing deadline stays unknown. Choose an account, pin the floating widget or open the dashboard. macOS uses a popover and a floating panel. Windows uses Edge app windows and falls back to a normal browser tab without pinning when Edge is unavailable.
 
@@ -44,7 +44,7 @@ A tick on each five-hour and weekly bar shows how much would remain at an even p
 **Since start** uses the average through the latest reading, counting back five or 168 hours from reset regardless of working days. **Recent** uses observations over 20–35 minutes in this period. The dashed projection stops at 100% or reset.
 
 - Under **Settings → Icon → Quick view** or dashboard **Preferences**, choose **Focus on one** (default) or **Compare all**. In the comparison list, click an account name to expand forecast details and recovery alerts.
-- Pick a duration to check every reported limit. Estimates require at least three distinct readings spanning 20–35 minutes in one reset period and a measurable drop. Old history still works in charts. The battery continues to show service readings.
+- Pick a duration to check every reported limit. Recent estimates require at least three distinct readings spanning 20–35 minutes in one reset period and a measurable drop. Old history still works in charts. The battery continues to show service readings.
 - Choose working days, Classic Pixel, Minimal, Compact or Retro LCD under **Preferences**. The bat reacts to refreshes, resets, clicks and the calendar independently of your balance.
 - **Resets** can send a one-time notification once a new window has positive quota. Optional alerts cover projected depletion within 30 minutes, a ten-point weekly pacing gap and spikes in consumption. OS notification permission is required.
 - **Work** records account-wide readings when a task starts and ends, including concurrent activity. Up to 200 tasks persist in `work.json` beside the config. Clear them separately in Work.
@@ -54,13 +54,13 @@ A tick on each five-hour and weekly bar shows how much would remain at an even p
 
 ## Download
 
-Check [GitHub Releases](https://github.com/yutat23/usagebat/releases/latest) for the latest published release. A local 0.8.0 build produces these filenames.
+Check [GitHub Releases](https://github.com/yutat23/usagebat/releases/latest) for the latest published release. A local 0.9.0 build produces these filenames.
 
 | Platform | Release file |
 |---|---|
-| macOS, Apple Silicon or Intel | `usagebat_0.8.0_macOS_universal.zip` |
-| Windows on an Intel or AMD processor | `usagebat_0.8.0_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.8.0_windows_arm64.zip` |
+| macOS, Apple Silicon or Intel | `usagebat_0.9.0_macOS_universal.zip` |
+| Windows on an Intel or AMD processor | `usagebat_0.9.0_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.9.0_windows_arm64.zip` |
 
 Most Windows computers need the `amd64` build. Use `arm64` only for a Windows on ARM device.
 
@@ -77,7 +77,7 @@ At least one supported CLI must be installed and signed in:
 2. Move `usagebat.app` to `/Applications`.
 3. Open it. usagebat has no Dock icon; look for its battery in the menu bar.
 
-The v0.8.0 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
+The v0.9.0 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
 
 ### Windows
 
@@ -85,7 +85,7 @@ The v0.8.0 build is not notarized. If macOS blocks the first launch, Control-cli
 2. Run `usagebat.exe`.
 3. Look for its battery in the system tray. It may initially be inside the hidden-icons menu.
 
-The v0.8.0 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
+The v0.9.0 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
 
 ## Using the tray menu
 
@@ -138,6 +138,14 @@ usagebat asks the Codex app server for the same live account limit snapshot used
 If the installed Codex version cannot provide a live snapshot, usagebat can fall back to the newest rate-limit record in `$CODEX_HOME/sessions`. An expired record is never shown as a current value.
 
 When the Codex app server provides earned rate-limit resets, usagebat shows the authoritative available count and the earliest detailed expiry. Expiration notifications never consume a reset and do not create a Codex session.
+
+#### Multiple accounts in Codex Switcher
+
+Choose **Settings → Codex → Codex Switcher → Separate** to opt in for a configured `~/.codex` home. Switch accounts as usual. The next refresh records the account marked **In use**. You can also click **Refresh**. Edit the display names in usagebat. Restart usagebat after adding, removing or masking accounts in Switcher.
+
+- Each account has its own history, weekly reports, projections and alerts. Inactive accounts show their last recorded balance and timestamp when history is available. Old balances stay out of forecasts and alerts. Earlier directory-based history keeps its original ID.
+- usagebat reads account metadata from `~/.codex-switcher/accounts.json` and asks the Codex CLI for the selected account only. It checks the login before and after the reading. Mismatches, duplicate email addresses and masked accounts are skipped. Shared session logs are excluded from quota fallback and per-account token analysis.
+- usagebat leaves Switcher settings and sign-in files alone and never launches its web server. History uses a hash of the registration ID and stores no email addresses or authentication tokens. Separate Codex home directories continue to work as before.
 
 ### Claude Code
 
@@ -197,7 +205,7 @@ usagebat status --refresh       # read every service again first
 ```
 
 ```text
-usagebat 0.8.0 · as of 2026-12-05 16:20 +09:00 (just now)
+usagebat 0.9.0 · as of 2026-12-17 16:20 +09:00 (just now)
 
 Claude Code [claude-code]
   5h       100% left

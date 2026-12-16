@@ -120,7 +120,9 @@ type Cell struct {
 	// Profile abbreviates the account when more than one of a service is
 	// drawn, so two Codex cells are not identical squares.
 	Profile string
-	Status  model.WindowStatus
+	// Keep the alert identity when Windows selects only a subset of cells.
+	AccountID, AccountName string
+	Status                 model.WindowStatus
 }
 
 // gaugeText is what goes inside (or in place of) the battery.

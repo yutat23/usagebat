@@ -79,7 +79,10 @@
     );
   }
   const accounts = () => data.report.accounts;
-  const account = () => accounts().find((a) => a.id === selected) || accounts()[0];
+  const account = () =>
+    accounts().find((a) => a.id === selected) ||
+    accounts().find((a) => a.switcher !== 'inactive') ||
+    accounts()[0];
   const plan = (a) => data.plans.find((p) => p.id === a.id);
   const name = (a) => esc(a.name || a.id);
   const label = (id) => name(accounts().find((a) => a.id === id) || { id });
@@ -90,7 +93,7 @@
       cursor: ['CU', '#9775db'],
       antigravity: ['AG', '#769ee9'],
     }[a.service] || ['—', '#86909c'];
-    return `<span class="key" style="--brand:${color}">${code}</span>`;
+    return `<span class="key" style="--brand:${color}">${esc(a.switcherShort || code)}</span>`;
   }
   function action(id, title, cls = '') {
     return `<button class="${cls}" data-action="${id}">${title}</button>`;
@@ -233,6 +236,7 @@
  ${t('残り稼働日', 'Active days left')} ${b.days}${t('日', '')} · ${b.perDay} pt / ${t('日', 'day')}</div>`;
   }
   function outlook(a) {
+    if (a.switcher === 'inactive') return [t('未選択', 'Inactive'), previous(a)];
     if (a.pending) return [t('取得中…', 'Reading…'), ''];
     if (a.error) return [t('更新できません', 'Update failed'), esc(a.error)];
     if (!a.updatedAt || Date.now() - Date.parse(a.updatedAt) > 900000)
@@ -289,8 +293,25 @@
       rate + t(' のペースで予測', ' at recent pace'),
     ];
   }
+  function accountTitle(a) {
+    return (
+      name(a) +
+      (a.switcher === 'active' ? ' <small class="accent">' + t('使用中', 'In use') + '</small>' : '')
+    );
+  }
+  function previous(a) {
+    const last = data.previous?.[a.id];
+    if (!last?.e?.length) return t('記録なし', 'No saved reading');
+    return (
+      t('前回の残量', 'Last balance') +
+      ' · ' +
+      stamp(1000 * last.t) +
+      ' · ' +
+      last.e.map((v) => windowName(v.w) + ' ' + pct(v.r)).join(' · ')
+    );
+  }
   function brief(a) {
-    return `<button class="entry" data-id="${esc(a.id)}">${key(a)}<span class="name">${name(a)}<small>${a.pending ? t('取得中', 'Reading…') : a.error ? t('更新失敗', 'Read failed') : a.limits.map((l) => windowName(l.window) + ' ' + pct(l.remainingPercent)).join('　')}</small>${weeklySummary(a)}</span><span>›</span></button>`;
+    return `<button class="entry" data-id="${esc(a.id)}">${key(a)}<span class="name">${accountTitle(a)}<small>${a.switcher === 'inactive' ? previous(a) : a.pending ? t('取得中', 'Reading…') : a.error ? t('更新失敗', 'Read failed') : a.limits.map((l) => windowName(l.window) + ' ' + pct(l.remainingPercent)).join('　')}</small>${weeklySummary(a)}</span><span>›</span></button>`;
   }
   function imminent(a) {
     return plan(a)
@@ -315,21 +336,27 @@
     const open = expanded === a.id;
     return `<section class="account comparison">
  <button class="compare-heading" data-expand="${esc(a.id)}" aria-expanded="${open}">
-   ${key(a)}<strong>${name(a)}</strong><span class="end">${title}</span>
+   ${key(a)}<strong>${accountTitle(a)}</strong><span class="end">${title}</span>
  </button>
- ${a.limits.map((l) => gauge(a, l)).join('')}
+ ${a.switcher === 'inactive' ? '<small>' + note + '</small>' : a.limits.map((l) => gauge(a, l)).join('')}
  ${
    open
-     ? `<div class="more"><small>${t('取得時刻', 'Last read')} ${stamp(a.updatedAt)}</small>
- <p class="hint">${note}</p>${accountActions(a)}</div>`
+     ? `<div class="more">${
+         a.switcher === 'inactive'
+           ? t('選択すると次回更新時に取得します。', 'Select this account in Codex Switcher to refresh it.')
+           : `<small>${t('取得時刻', 'Last read')} ${stamp(a.updatedAt)}</small>
+ <p class="hint">${note}</p>${accountActions(a)}`
+       }</div>`
      : ''
  }
  </section>`;
   }
   function detail(a) {
+    if (a.switcher === 'inactive')
+      return `<section class="sheet account"><div class="line">${key(a)}<h2>${name(a)}</h2><small>${t('未選択', 'Inactive')}</small></div><p class="hint">${previous(a)}</p></section>`;
     const [title, note] = outlook(a);
     return `<section class="sheet account">
- <div class="line">${key(a)}<h2>${name(a)}</h2><small class="end">${stamp(a.updatedAt)}</small></div>
+ <div class="line">${key(a)}<h2>${accountTitle(a)}</h2><small class="end">${stamp(a.updatedAt)}</small></div>
  <h1>${title}</h1><p class="hint">${note}</p>
  <div class="bar"><small>${t('現在の残量', 'Remaining')}</small><small>${t('リセット予定', 'Resets')}</small></div>
  ${a.limits.map((l) => gauge(a, l)).join('')}
@@ -344,7 +371,7 @@
       return accounts()
         .map(
           (a) =>
-            `<div class="entry">${key(a)}<div style="flex:1"><b>${name(a)}</b><small>${a.limits.map((l) => windowName(l.window) + ' ' + pct(l.remainingPercent)).join(' · ') || '—'}${a.error ? ' !' : ''}</small>${track(a.limits[0]?.remainingPercent)}${weeklySummary(a)}</div></div>`,
+            `<div class="entry">${key(a)}<div style="flex:1"><b>${accountTitle(a)}</b><small>${a.switcher === 'inactive' ? previous(a) : a.limits.map((l) => windowName(l.window) + ' ' + pct(l.remainingPercent)).join(' · ') || '—'}${a.error ? ' !' : ''}</small>${a.switcher === 'inactive' ? '' : track(a.limits[0]?.remainingPercent)}${weeklySummary(a)}</div></div>`,
         )
         .join('');
     if (!dashboard && data.prefs.compareAccounts)
@@ -382,14 +409,16 @@
  ${rows.map(({ a, l }) => `<div class="entry"><time>${l.window === 'weekly' ? weeklyReset(l) : stamp(l.resetsAt)}</time>${key(a)}<div class="name"><b>${name(a)}</b><small>${windowName(l.window)} · ${pct(l.remainingPercent)}</small></div>${watch(a, l)}</div>`).join('') || '—'}</section>`;
   }
   function jobs() {
+    const available = accounts().filter((a) => a.switcher !== 'inactive');
     const running = data.jobs[0] && !data.jobs[0].end;
+    const paused = running && accounts().some((a) => a.id === data.jobs[0].id && a.switcher === 'inactive');
     return `<section class="sheet"><p class="hint">${t('開始と終了時に再取得します。並行作業を含むアカウント全体の残量です。', 'Refreshes on start and stop. Changes include concurrent work on the account.')}</p>
  ${
    running
-     ? `<div class="bar"><b>${esc(data.jobs[0].title)}</b>${action('stop', t('終了して保存', 'Finish'), 'primary')}${action('cancel', t('破棄', 'Discard'))}</div>`
-     : !account()
+     ? `<div class="bar"><b>${esc(data.jobs[0].title)}</b>${paused ? t('終了するにはSwitcherで選択してください。', 'Select in Switcher to finish') + ' · ' + label(data.jobs[0].id) : action('stop', t('終了して保存', 'Finish'), 'primary')}${action('cancel', t('破棄', 'Discard'))}</div>`
+     : !available.length
        ? '—'
-       : `<form id="start" class="line"><select id="owner" aria-label="${t('アカウント', 'Account')}">${accounts()
+       : `<form id="start" class="line"><select id="owner" aria-label="${t('アカウント', 'Account')}">${available
            .map(
              (a) => `<option value="${esc(a.id)}" ${account() === a ? 'selected' : ''}>${name(a)}</option>`,
            )
@@ -581,7 +610,7 @@
  <select id="group" aria-label="${t('集計軸', 'Group by')}">${Object.entries(groups)
    .map(([k, v]) => `<option value="${k}" ${k === group ? 'selected' : ''}>${v}</option>`)
    .join('')}</select></div>
- <p class="hint">${activity.partial ? t('一部のみ集計しました。', 'Partial results. ') : ''} ${rows.length.toLocaleString()} events · ${rows.reduce((sum, r) => sum + r.tokens, 0).toLocaleString()} tokens</p>
+ <p class="hint">${account()?.switcher ? t('共有ログをアカウント別に判別できないため、活動分析から除外しています。', 'Shared logs cannot be attributed to one account and are excluded from activity analysis.') : activity.partial ? t('一部のみ集計しました。', 'Partial results. ') : ''} ${rows.length.toLocaleString()} events · ${rows.reduce((sum, r) => sum + r.tokens, 0).toLocaleString()} tokens</p>
  ${entries.map(([k, v]) => `<div class="entry"><div style="flex:1"><div class="bar"><span>${esc(k)}</span><b>${v.toLocaleString()}</b></div>${track((100 * v) / entries[0][1])}</div></div>`).join('')}</section>`
     );
   }
@@ -707,6 +736,7 @@
     const old = data;
     const changed =
       old?.report.updatedAt !== next.report.updatedAt ||
+      JSON.stringify(old?.previous) !== JSON.stringify(next.previous) ||
       JSON.stringify(old?.report.accounts) !== JSON.stringify(next.report.accounts);
     if (
       old &&

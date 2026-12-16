@@ -186,6 +186,10 @@ body[data-theme=lcd]{--prediction:#304d84}
 .pace-result b{color:var(--prediction);font-size:16px}
 .pace-options{gap:5px}
 @media(max-height:560px){#pace-panel .pace-plot{height:64px}#pace-panel{padding-block:7px}}
+@media(min-width:361px){
+ .popup #content:has(.comparison:nth-of-type(4)) .comparison{padding-block:5px 2px}
+ .popup #content:has(.comparison:nth-of-type(4)) .comparison .gauge{margin-block:4px}
+}
 </style>
 <script src="/planner/app.js" defer></script>
 </head>
