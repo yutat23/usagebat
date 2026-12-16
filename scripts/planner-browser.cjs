@@ -42,6 +42,9 @@ async function check(browser) {
   assert.match(await page.locator('.weekly [data-until]').innerText(), /あと4日/);
   assert.equal(new Set(await weekly.locator('strong').allTextContents()).size, 3);
   await capture('popup');
+  await page.click('[data-pace=codex][data-window=weekly]');
+  await page.click('[data-dismiss]');
+  assert.ok(await page.locator('#pace-panel').isHidden());
   await page.click('[data-watch]');
   await page.waitForSelector('[data-watch][aria-pressed=true]');
   await tab('reset');
@@ -91,7 +94,12 @@ async function check(browser) {
   await meters.last().click();
   await peek.locator('[data-rate="0"]').click();
   assert.match(await peek.innerText(), /84%/);
-  assert.ok(await peek.locator('.pace-plot small').first().evaluate(el => el.offsetHeight < 18));
+  assert.ok(
+    await peek
+      .locator('.pace-plot small')
+      .first()
+      .evaluate((el) => el.offsetHeight < 18),
+  );
   await capture('pace-week');
   await meters.last().click();
   assert.ok(await peek.isHidden());

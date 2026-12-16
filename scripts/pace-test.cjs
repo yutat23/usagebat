@@ -16,6 +16,9 @@ const p = quotaPace(account, weekly, now);
 
 test('42 of 168 hours, 22% used and no recent samples', () => {
   assert.equal(p.elapsed, 25);
+  assert.equal(p.target, 75);
+  assert.equal(p.gap, 0);
+  assert.equal(quotaProjection({ ...p, used: 0 }, false, null, now).used, 0);
   const f = quotaProjection(p, false, null, now);
   assert.equal(f.at, p.end);
   assert.equal(f.used, 88);
@@ -69,4 +72,13 @@ test('history keeps matching observations and skips gaps', () => {
   );
   assert.equal(path.match(/M/g).length, 2);
   assert.equal(path.match(/L/g).length, 1);
+});
+
+test('reject malformed recent estimates and separate refills', () => {
+  const est = { pointsPerHour: 4, minutes: 30, drop: 2, runsOut: 'bad' };
+  assert.equal(quotaProjection(p, true, est, now), null);
+  est.runsOut = at(now + hour);
+  assert.equal(quotaProjection(p, true, est, now).at, now + hour);
+  const row = { e: [{ s: 'a', w: 'weekly', o: now / 1000 - 60, x: p.end / 1000, r: 60 }] };
+  assert.equal(quotaPath(p, [row], 'a', 'weekly', 5).match(/M/g).length, 2);
 });

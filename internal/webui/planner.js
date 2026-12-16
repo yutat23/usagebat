@@ -115,10 +115,9 @@
     const cls = 'gauge' + (weekly ? ' weekly' : '');
     let meter = track(l.remainingPercent);
     if (pace) {
-      const target = 100 - pace.elapsed;
       meter = `<button class="pace-meter" data-pace="${esc(a.id)}" data-window="${l.window}" aria-expanded="false" aria-controls="pace-panel" aria-label="${name(a)} · ${windowName(l.window)} · ${t('使用量の予想', 'Usage forecast')}">
-      ${meter}<span class="stripe" style="left:${l.remainingPercent}%;width:${Math.max(0, target - l.remainingPercent)}%"></span>
-      <span class="tick" style="left:${target}%"></span></button>`;
+      ${meter}<span class="stripe" style="left:${l.remainingPercent}%;width:${pace.gap}%"></span>
+      <span class="tick" style="left:${pace.target}%"></span></button>`;
     }
     return `<div class="${cls}"><span>${windowName(l.window)}</span>${meter}<b>${pct(l.remainingPercent)}</b><small>${when}</small></div>`;
   }
@@ -170,9 +169,13 @@
     anchor = null;
     panelSamples = [];
   }
-  function showPace(btn) {
+  function paceSource(btn) {
     const a = accounts().find((a) => a.id === btn.dataset.pace);
     const l = a?.limits.find((l) => l.window === btn.dataset.window);
+    return { a, l };
+  }
+  function showPace(btn) {
+    const { a, l } = paceSource(btn);
     const chart = l && paceChart(a, l, panelSamples);
     if (!chart) {
       closePace();
@@ -199,7 +202,7 @@
     anchor = btn;
     btn.setAttribute('aria-expanded', 'true');
     showPace(btn);
-    if (data.history.enabled)
+    if (anchor && data.history.enabled)
       api('history')
         .then((samples) => {
           if (anchor !== btn) return;
@@ -521,7 +524,7 @@
  </section>
  ${
    chart
-     ? `<section class="sheet"><h2>${t('使用量の推移と予想', 'Usage forecast')}</h2>${chart}
+     ? `<section class="sheet" id="forecast"><h2>${t('使用量の推移と予想', 'Usage forecast')}</h2><div id="forecast-content">${chart}</div>
  <small>${t('緑は使用量、破線は予想、斜めの細線は均等に使った場合の目安です。', 'Green shows usage, dashes show the forecast and the diagonal shows an even pace.')}</small></section>`
      : ''
  }
@@ -729,14 +732,12 @@
     if (!force && document.activeElement?.id === 'title') return;
     // An expired reset or a stale reading must also retire its marker.
     const expired = Array.from(document.querySelectorAll('[data-pace]')).some((btn) => {
-      const a = accounts().find((a) => a.id === btn.dataset.pace);
-      const l = a?.limits.find((l) => l.window === btn.dataset.window);
+      const { a, l } = paceSource(btn);
       const pace = l && quotaPace(a, l, Date.now());
       if (!pace) return true;
       const tick = btn.querySelector('.tick');
-      const target = 100 - pace.elapsed;
-      tick.style.left = target + '%';
-      btn.querySelector('.stripe').style.width = Math.max(0, target - l.remainingPercent) + '%';
+      tick.style.left = pace.target + '%';
+      btn.querySelector('.stripe').style.width = pace.gap + '%';
       return false;
     });
     if (
@@ -761,6 +762,13 @@
         if (btn) openPace(btn);
       }
     } else if (anchor && !panel.contains(document.activeElement)) showPace(anchor);
+    else if (tab === 'report' && $('#forecast')) {
+      const a = accounts().find((a) => a.id === currentSeries.id);
+      const l = a?.limits.find((l) => l.window === currentSeries.w);
+      const chart = l && paceChart(a, l, history);
+      if (!chart) $('#forecast').remove();
+      else if (!$('#forecast').contains(document.activeElement)) $('#forecast-content').innerHTML = chart;
+    }
   }
   async function operate(fn) {
     if (pending) return;
