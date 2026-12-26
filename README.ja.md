@@ -18,7 +18,16 @@ usagebatは、Claude Code・Codex・Cursor・Antigravity（Gemini）の残り利
 
 <img src="assets/screenshot_windows.png" width="532" alt="Windowsシステムトレイに残り利用枠を表示するusagebat">
 
-Windowsのトレイアイコンは正方形に固定されています。既定の`stack`レイアウトでは、表示する制限が1つなら残量%入りのバッテリー、2つ以上なら数字なしの横バーを積み重ねた表示へ自動的に切り替わります。正確な値はツールチップとトレイメニューで確認できます。常に最も逼迫した制限1つだけを表示する場合は、`icon.windowsLayout`を`single`に設定してください。
+### バッテリーのデザイン
+
+**設定 → アイコン** で、現在のOSと表示件数に合うデザインを見本から選べます。上部のプレビューには選択中の制限をライト・ダーク両方の配色で表示します。クイック表示やダッシュボードのテーマは別に選べます。
+
+- **macOS** ではサービス名と期間を添えて横に並べます。「コンパクト」は横幅を抑え、「横ラベル」は縦型電池の横にラベルを置きます。
+- **Windows** の既定は「最大3件」です。1件ならリングや縦型電池など、2〜3件なら横バーや縦型電池の列などから選べます。1件用と複数件用のデザインは別々に保存します。複数件のときはゲージだけを表示し、正確な値はツールチップとトレイメニューで確認できます。「残量が最も少ない1件」を選ぶと、常に1件用のデザインを使います。
+
+<img src="assets/icon-macos-ja.png" width="360" alt="macOSの横ラベルのプレビューと6種類のデザイン"> <img src="assets/icon-windows-single-ja.png" width="360" alt="Windowsの1件表示でリングを選択した例">
+
+[Windowsで複数の利用枠を表示する場合のデザインを見る](assets/icon-windows-stack-ja.png)
 
 ## 主な機能
 
@@ -32,7 +41,7 @@ Windowsのトレイアイコンは正方形に固定されています。既定�
 - OS言語への自動追従、英語固定、日本語固定に対応
 - ログイン時の自動起動とClaude Code／Codexの複数プロファイルに対応
 
-## 0.9.0 の使い方
+## 0.10.0 の使い方
 
 電池を左クリックすると**クイック表示**が開きます。週間枠のリセット日時は曜日・時刻・残り時間とともに表示します。一覧と固定表示では、アカウントを切り替えずに比較できます。日時は端末の現地時間で、サービスが時刻を返さない場合は「時刻不明」と表示します。「固定表示」で最前面に置き、「ダッシュボード」で分析できます。macOSでは専用ウィンドウを、WindowsではEdgeのアプリウィンドウを使います。Edgeが見つからない場合は既定のブラウザで開き、最前面には固定しません。
 
@@ -62,13 +71,13 @@ Windowsのトレイアイコンは正方形に固定されています。既定�
 
 ## ダウンロード
 
-[GitHub Release](https://github.com/yutat23/usagebat/releases/latest)で公開済みのバージョンを確認できます。0.9.0をローカルでビルドした場合のファイル名は以下のとおりです。
+[GitHub Releases](https://github.com/yutat23/usagebat/releases/latest) から、お使いの環境に合うZIPをダウンロードしてください。
 
 | 環境 | ファイル |
 |---|---|
-| macOS（Apple Silicon / Intel） | `usagebat_0.9.0_macOS_universal.zip` |
-| Windows Intel / AMD | `usagebat_0.9.0_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.9.0_windows_arm64.zip` |
+| macOS（Apple Silicon / Intel） | `usagebat_0.10.0_macOS_universal.zip` |
+| Windows Intel / AMD | `usagebat_0.10.0_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.10.0_windows_arm64.zip` |
 
 Claude Code・Codex・Cursor CLI（`agent login`）・[Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）のいずれかがインストールされ、ログイン済みである必要があります。
 
@@ -98,6 +107,7 @@ macOS・Windowsとも電池を右クリックします。macOSではControl＋�
 - OS起動時の自動起動
 - banked reset期限通知のON/OFF
 - 実行中のバージョン確認とGitHubへのリンク
+- 「再起動」でusagebatを起動し直す（アップデートの適用中は選択不可）
 - 終了
 
 既定では、各サービスが実際に報告する最短の制限を選択します。`CL5H`はClaude Codeの5時間枠、`CXWK`はCodexの週間枠、`CUMO`はCursorの請求サイクル枠、`AG5H`はAntigravityのGemini 5時間枠です。
@@ -141,7 +151,7 @@ Codex CLIのapp-serverへ`account/rateLimits/read`を要求し、Codex `/status`
 
 #### Codex Switcherで複数アカウントを使う場合
 
-**設定 → Codex → Codex Switcher → 分ける** で有効にします（既定はオフ）。対象は設定済みの `~/.codex` です。Switcherで普段どおり選択すると、次の更新から「使用中」のアカウントに残量を記録します。「更新」で手動取得もできます。表示名はusagebat側で変更できます。Switcherで登録を追加・削除したり、マスクを変更したりした後はusagebatを再起動してください。
+**設定 → Codex → Codex Switcher → 分ける** で有効にします（既定はオフ）。対象は設定済みの `~/.codex` です。Switcherで普段どおり選択すると、次の更新から「使用中」のアカウントに残量を記録します。「更新」で手動取得もできます。表示名はusagebat側で変更できます。Switcherで登録を追加・削除したり、マスクを変更したりした後は、電池を右クリックして「再起動」を選んでください。
 
 - アカウントごとに履歴、週間レポート、予想と通知を分けます。未選択のアカウントには履歴に残る前回の残量と記録時刻を表示します。現在の予想や通知の判定には使いません。導入前の履歴は元のIDで残ります。
 - `~/.codex-switcher/accounts.json` から登録情報を読み、選択中のアカウントだけをCodex CLIに問い合わせます。取得前後にログイン先を照合し、不一致、同じメールアドレスの複数登録、マスクされた登録は記録しません。共有ログは残量の代替取得やアカウント別のトークン集計に使いません。
@@ -277,7 +287,12 @@ usagebat mcp
 | 設定 | 内容 |
 |---|---|
 | `language` | `auto`、`en`、`ja` |
-| `displayMode` | `both`、`battery`、`percent` |
+| `displayMode` | macOSとWindowsの1件表示で `both`、`battery`、`percent` |
+| `icon.macStyle` | `pixel`、`minimal`、`compact`、`blocks`、`side`、`lcd` |
+| `icon.dotSize` | macOSのメニューバーでの表示サイズ |
+| `icon.windowsLayout` | `stack`（最大3件）または `single`（残量が最も少ない1件） |
+| `icon.windowsStyle` | Windowsの1件表示で `pixel`、`minimal`、`blocks`、`vertical`、`ring`、`lcd` |
+| `icon.windowsStackStyle` | Windowsの複数件表示で `pixel`、`minimal`、`compact`、`blocks`、`columns`、`lcd` |
 | `displaySources` | アイコンに表示するサービス |
 | `displayLimits` | サービスごとの期間選択 |
 | `refreshSeconds` | 更新間隔。既定60秒、最小5秒 |

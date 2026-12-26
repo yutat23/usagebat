@@ -21,7 +21,7 @@ const (
 	ProblemRequired = "required"
 	// ProblemColor: the value is not a #RRGGBB colour.
 	ProblemColor = "color"
-	// ProblemLayout: an unknown Windows icon layout.
+	// ProblemLayout: an unknown icon layout or design.
 	ProblemLayout = "layout"
 	// ProblemPathEmpty: a profile directory cannot be blank.
 	ProblemPathEmpty = "pathEmpty"
@@ -56,7 +56,7 @@ func (p *Problem) Error() string {
 	case ProblemColor:
 		return "colour must be #RRGGBB"
 	case ProblemLayout:
-		return "unknown Windows icon layout"
+		return "unsupported icon layout or design"
 	case ProblemPathEmpty:
 		return "profile directory cannot be empty"
 	case ProblemAbbreviation:

@@ -322,7 +322,7 @@ Geminiのバケットから残量とリセット時刻を読み、実際に返�
 
 ### 4.2 レイアウト（macOS: 横ストリップ）
 
-ラベルをバッテリーの**上**に置くことで横幅を抑える。
+既定のクラシックではラベルをバッテリーの**上**に置いて横幅を抑える。`side` は縦型電池の右にラベルと残量を配置し、`blocks` は残量を5個のブロックで示す。
 
 ```
  5H       WK       MO
@@ -338,8 +338,8 @@ Geminiのバケットから残量とリセット時刻を読み、実際に返�
 Windows のタスクトレイアイコンは **正方形固定（16/20/24/32 px）でテキストを添えられない**。
 横ストリップは物理的に不可能なので、正方形用レイアウトを別に持つ。
 
-- `stack`（既定）: 16×16 ドットに横バー 3 本（5h / weekly / monthly を上から）を積む。数値は出せないので色と塗り量で示し、ツールチップとメニューで実数を出す
-- `single`: 最も残量の少ないウィンドウのバッテリー 1 個 + 2 桁の残量%
+- `stack`（既定）では2〜3件を16×16ドットに配置する。4件以上なら残量の少ない3件を優先する。横バー、ブロック、縦型電池の列などから選べる。数値はツールチップとメニューで確認する。
+- `single` では最も残量の少ない1件を表示する。`stack` でも1件しかない場合は同じデザインを使う。リング、縦型電池などを選べる。
 
 ICO は 16/20/24/32 px のマルチサイズで出力し、DPI スケーリングに追従させる。
 
@@ -351,7 +351,9 @@ ICO は 16/20/24/32 px のマルチサイズで出力し、DPI スケーリン�
 | `battery` | バッテリーのみ（数字なし） |
 | `percent` | 数字のみ（`87%`）。枠を描かない |
 
-設定画面から切り替え、設定ファイルに永続化。
+表示モードはmacOSとWindowsの1件表示に適用する。`percent` では数字だけで区別できるデザインを提示し、ゲージ専用のデザインを選択中なら一時的に `pixel` を使う。Windowsの複数件表示では表示モードを隠す。設定のプレビューと実際のアイコンは同じ描画処理を使う。
+
+設定バージョン13では従来の `planner.theme` から3つのデザインを引き継ぐ。Windowsの1件表示で同じ見た目だった `compact` は `minimal` にまとめる。移行後はクイック表示のテーマと独立して変更できる。
 
 ### 4.5 配色
 
@@ -393,6 +395,7 @@ Cursor  —  live via Cursor · plan: Pro · on-demand $0.00 / $50.00
 ──────────
 今すぐ更新
 設定…
+再起動
 終了
 ```
 
@@ -519,7 +522,7 @@ internal/tray/                   Backend インタフェース + darwin(cgo) / w
 
 ```jsonc
 {
-  "version": 12,
+  "version": 13,
   "planner": { "theme": "pixel", "compareAccounts": false, "days": 127, "forecast": false, "spike": false, "weekly": false },
   "language": "auto",              // auto | en | ja
   "displayMode": "both",           // both | battery | percent
@@ -537,7 +540,10 @@ internal/tray/                   Backend インタフェース + darwin(cgo) / w
   "icon": {
     "dotSize": 1.2,                // 1 ドットあたりの pt（macOS）
     "pixelScale": 2,               // 描画時の px/ドット
-    "windowsLayout": "stack"       // stack | single
+    "windowsLayout": "stack",      // stack | single
+    "macStyle": "pixel",          // pixel | minimal | compact | blocks | side | lcd
+    "windowsStyle": "pixel",      // pixel | minimal | blocks | vertical | ring | lcd
+    "windowsStackStyle": "pixel"  // pixel | minimal | compact | blocks | columns | lcd
   },
   "colors": {
     "light": {

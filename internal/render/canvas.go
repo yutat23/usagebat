@@ -105,15 +105,6 @@ func mix(a, b rgba, t float64) rgba {
 	return rgba{R: lerp(a.R, b.R), G: lerp(a.G, b.G), B: lerp(a.B, b.B), A: 0xFF}
 }
 
-// pale is the unfilled part of a gauge. Painting it rather than leaving it
-// clear is what lets the digits be knocked out in one dark ink regardless of
-// whether the menu bar behind them is light or dark.
-func pale(c rgba) rgba { return mix(c, rgba{0xFF, 0xFF, 0xFF, 0xFF}, 0.72) }
-
-// ink darkens an accent for text drawn straight onto the menu bar, where there
-// is no painted backdrop to guarantee contrast.
-func ink(c rgba) rgba { return mix(c, rgba{0, 0, 0, 0xFF}, 0.3) }
-
 // parseHex reads "#rrggbb" or "#rrggbbaa", falling back to fallback.
 func parseHex(s string, fallback rgba) rgba {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "#")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 — 2026-12-26
+
+- Choose **Restart** above **Quit** in the tray menu on macOS or Windows to relaunch usagebat.
+- Pick a battery design from previews in **Settings → Icon**. macOS has a side label option. Windows offers rings and upright batteries for one limit and columns for multiple limits. Both platforms support blocks.
+- Windows previews now show the square tray icon. Percentage controls appear only when numbers fit. Configuration version 13 carries the previous theme into separate designs for the macOS menu bar and the two Windows layouts.
+
 ## 0.9.0 — 2026-12-17
 
 - Compare remaining quota with elapsed time on five-hour and weekly bars. Click a bar to see actual usage and a projection through reset or until you reach the limit. Choose the average since the window began or the recent pace. The dashboard includes the same chart in Reports.

@@ -8,7 +8,7 @@ import (
 	"github.com/yutat23/usagebat/internal/config"
 	"github.com/yutat23/usagebat/internal/i18n"
 	"github.com/yutat23/usagebat/internal/model"
-	"github.com/yutat23/usagebat/internal/tray"
+	"github.com/yutat23/usagebat/internal/render"
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
@@ -22,51 +22,64 @@ func settingChoice(key, value string) string { return "setting:" + key + "=" + v
 
 // iconSections is the Icon panel: what the icon looks like and the order of
 // the services in it.
-func (a *app) iconSections(cfg *config.Config, snap *model.Snapshot, p i18n.Printer, f fields) []webui.Section {
-	editable := cfg.EditableSettings()
-	out := []webui.Section{previewSection(cfg, p)}
+func (a *app) iconSections(cfg *config.Config, design iconDesign, cells []render.Cell, p i18n.Printer) []webui.Section {
+	samples := design.samples()
+	preview := design.previewSection(cells, p)
+	style := webui.Section{Title: p.T("menuBarDesign")}
+	if design.key != config.MacStyleKey {
+		style.Title = p.T("trayDesign")
+		layout := design.geometry.WindowsLayout
+		style.Rows = append(style.Rows, segment(p.T("windowsLayout"), p.T("windowsLayoutDetail"), []webui.Option{
+			{Value: settingChoice("icon.windowsLayout", "stack"), Label: p.T("layoutStack"), Checked: layout == "stack"},
+			{Value: settingChoice("icon.windowsLayout", "single"), Label: p.T("layoutSingle"), Checked: layout == "single"},
+		}))
+	}
+	if design.key == config.WindowsStackStyleKey {
+		style.Note = p.T("stackHint")
+	} else {
+		var modes []webui.Option
+		for _, m := range []config.DisplayMode{config.ModeBoth, config.ModeBattery, config.ModePercent} {
+			modes = append(modes, webui.Option{Value: idModePfx + string(m), Label: modeTitle(m, p), Checked: design.mode == m})
+		}
+		style.Rows = append(style.Rows, segment(p.T("iconShows"), "", modes))
+	}
+	if design.key == config.MacStyleKey {
+		samples = samples[:2]
+	}
+	var styles []webui.Option
+	for _, name := range config.IconStyles(design.key, design.mode) {
+		example := design
+		example.style = name
+		styles = append(styles, webui.Option{
+			Value: settingChoice(design.key, name), Label: p.T("design." + name), Checked: design.style == name,
+			Image: example.previewIcon(samples, false, 2), DarkImage: example.previewIcon(samples, true, 2),
+		})
+	}
+	style.Rows = append(style.Rows, segment(p.T("iconStyle"), "", styles))
+	if a.backend != nil && design.key == config.MacStyleKey {
+		current := strconv.FormatFloat(design.geometry.DotSize, 'f', -1, 64)
+		var sizes []webui.Option
+		for _, size := range []struct{ value, label string }{
+			{"1", "iconSizeSmall"}, {"1.2", "iconSizeStandard"}, {"1.4", "iconSizeLarge"}, {"1.6", "iconSizeLarger"},
+		} {
+			sizes = append(sizes, webui.Option{Value: settingChoice("icon.dotSize", size.value),
+				Label: p.T(size.label), Checked: current == size.value})
+		}
+		style.Rows = append(style.Rows, segment(p.T("iconSize"), "", sizes))
+	}
 
-	style := webui.Section{Title: p.T("iconStyle")}
 	prefs := cfg.Preferences()
 	var themes []webui.Option
 	for _, item := range []struct{ id, label string }{{"pixel", "Classic Pixel"}, {"minimal", "Minimal"}, {"compact", "Compact"}, {"lcd", "Retro LCD"}} {
 		themes = append(themes, webui.Option{Value: settingChoice("planner.theme", item.id), Label: item.label, Checked: prefs.Theme == item.id})
 	}
-	style.Rows = append(style.Rows, segment(p.T("theme"), "", themes))
-	style.Rows = append(style.Rows, segment(p.T("popup"), p.T("popupLayoutHint"), []webui.Option{
-		{Value: settingChoice("planner.compareAccounts", "false"), Label: p.T("popupFocus"), Checked: !prefs.CompareAccounts},
-		{Value: settingChoice("planner.compareAccounts", "true"), Label: p.T("popupCompare"), Checked: prefs.CompareAccounts},
-	}))
-	mode := cfg.Mode()
-	var modes []webui.Option
-	for _, m := range []config.DisplayMode{config.ModeBoth, config.ModeBattery, config.ModePercent} {
-		modes = append(modes, webui.Option{Value: idModePfx + string(m), Label: modeTitle(m, p), Checked: mode == m})
-	}
-	style.Rows = append(style.Rows, segment(p.T("iconShows"), "", modes))
-	if a.backend != nil {
-		switch a.backend.Layout() {
-		case tray.LayoutStrip:
-			// The menu bar icon is drawn at whatever size is asked for.
-			current := strconv.FormatFloat(editable.Icon.DotSize, 'f', -1, 64)
-			var sizes []webui.Option
-			for _, size := range []struct{ value, label string }{
-				{"1", "iconSizeSmall"}, {"1.2", "iconSizeStandard"}, {"1.4", "iconSizeLarge"}, {"1.6", "iconSizeLarger"},
-			} {
-				sizes = append(sizes, webui.Option{Value: settingChoice("icon.dotSize", size.value),
-					Label: p.T(size.label), Checked: current == size.value})
-			}
-			style.Rows = append(style.Rows, segment(p.T("iconSize"), "", sizes))
-		case tray.LayoutSquare:
-			// The square tray icon is sized by Windows; what it can choose is
-			// how to fit more than one bar.
-			layout := editable.Icon.WindowsLayout
-			style.Rows = append(style.Rows, segment(p.T("windowsLayout"), p.T("windowsLayoutDetail"), []webui.Option{
-				{Value: settingChoice("icon.windowsLayout", "stack"), Label: p.T("layoutStack"), Checked: layout == "stack"},
-				{Value: settingChoice("icon.windowsLayout", "single"), Label: p.T("layoutSingle"), Checked: layout == "single"},
-			}))
-		}
-	}
-	out = append(out, style)
+	popup := webui.Section{Title: p.T("popupAndDashboard"), Rows: []webui.Row{
+		segment(p.T("popup"), p.T("popupLayoutHint"), []webui.Option{
+			{Value: settingChoice("planner.compareAccounts", "false"), Label: p.T("popupFocus"), Checked: !prefs.CompareAccounts},
+			{Value: settingChoice("planner.compareAccounts", "true"), Label: p.T("popupCompare"), Checked: prefs.CompareAccounts},
+		}),
+		segment(p.T("theme"), "", themes),
+	}}
 
 	order := webui.Section{Title: p.T("serviceOrder"), Note: p.T("serviceOrderNote")}
 	services := cfg.Services()
@@ -91,7 +104,7 @@ func (a *app) iconSections(cfg *config.Config, snap *model.Snapshot, p i18n.Prin
 			},
 		})
 	}
-	return append(out, order)
+	return []webui.Section{preview, style, popup, order}
 }
 
 // shownFamilies are the services the icon draws at least one account of.
@@ -160,15 +173,19 @@ func (a *app) generalSections(cfg *config.Config, snap *model.Snapshot, p i18n.P
 	return []webui.Section{app, refresh, updates, files}
 }
 
-// previewSection draws the icon as the current colours make it, on a light
-// and a dark menu bar.
-func previewSection(cfg *config.Config, p i18n.Printer) webui.Section {
+// previewSection shows the displayed limits, or labelled examples for the
+// colour editor and when there is no reading to show.
+func (d iconDesign) previewSection(cells []render.Cell, p i18n.Printer) webui.Section {
 	section := webui.Section{Title: p.T("iconPreview")}
+	if len(cells) == 0 {
+		cells = d.samples()
+		section.Title = p.T("iconSample")
+	}
 	for _, theme := range []struct {
 		key  string
 		dark bool
 	}{{"light", false}, {"dark", true}} {
-		if img := previewIcon(cfg, theme.dark); img != "" {
+		if img := d.previewIcon(cells, theme.dark, 3); img != "" {
 			section.Rows = append(section.Rows, webui.Row{
 				Kind: webui.KindPreview, Image: img, Group: theme.key, Label: p.T(theme.key + "Theme"),
 			})

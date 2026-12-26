@@ -112,7 +112,7 @@ func main() {
 		"send one notification through the real path, print diagnostics, and exit")
 	foreground := flag.Bool("foreground", false, "run in the foreground and keep the terminal attached")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	waitPID := flag.Int("wait-pid", 0, "wait for this process to exit before starting (used when updating)")
+	waitPID := flag.Int("wait-pid", 0, "wait for this process to exit before starting (used when restarting)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(),
 			"Usage: usagebat [options]\n       usagebat status [options] [service...]\n       usagebat recommend [--duration 2h] [--json]\n       usagebat prompt [service...]\n       usagebat mcp\n       usagebat install-app\n\n")
@@ -161,15 +161,14 @@ func main() {
 		return
 	}
 	if shouldDetach(*foreground, oneShot, interactiveTerminal()) {
-		if err := launchDetached(); err != nil {
+		if err := launchDetached(os.Args[1:]...); err != nil {
 			log.Fatal(err)
 		}
 		fmt.Println("usagebat started in the background")
 		return
 	}
 	if *waitPID > 0 {
-		// The copy this update replaced is still shutting down, and it holds
-		// the control socket until it has.
+		// The previous process holds the control socket until it exits.
 		selfupdate.WaitForExit(*waitPID, 30*time.Second)
 	}
 	selfupdate.CleanupOld()
@@ -612,24 +611,51 @@ func (a *app) iconCells(cfg *config.Config, snap *model.Snapshot) []render.Cell 
 	return cells
 }
 
-func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+// iconDesign resolves the same shape, content and colours for the tray and
+// its settings previews. A Windows stack with just one limit uses one gauge.
+type iconDesign struct {
+	key, style string
+	mode       config.DisplayMode
+	geometry   config.Icon
+	colors     config.Colors
+}
+
+func (a *app) iconDesign(cfg *config.Config, count int) iconDesign {
+	d := iconDesign{key: config.MacStyleKey, mode: cfg.Mode(), geometry: cfg.IconGeometry(), colors: cfg.Palette()}
+	if a.backend != nil && a.backend.Layout() == tray.LayoutSquare {
+		d.key = config.WindowsStyleKey
+		if d.geometry.WindowsLayout == "stack" && count > 1 {
+			d.key = config.WindowsStackStyleKey
+		}
+	}
+	d.style = d.geometry.Style(d.key, d.mode)
+	return d
+}
+
+func (d iconDesign) draw(cells []render.Cell, dark bool, scale int) *render.Icon {
+	opts := render.Options{Theme: d.style, Mode: d.mode, Palette: render.PaletteFrom(d.colors, dark), Scale: scale}
+	if d.key == config.MacStyleKey {
+		return render.StripCells(cells, opts)
+	}
+	return render.SquareCells(cells, opts, d.geometry.WindowsLayout)
+}
+
+func (a *app) trayCells(cfg *config.Config, snap *model.Snapshot) []render.Cell {
 	cells := a.iconCells(cfg, snap)
 	// A masked or unsupported selection can leave every visible account
 	// inactive. Keep the menu reachable without creating an alert gauge.
 	if len(cells) == 0 && cfg.EditableSettings().CodexSwitcher {
 		cells = []render.Cell{{Service: "codex"}}
 	}
-	dark := a.backend.Appearance() == tray.AppearanceDark
-	geometry := cfg.IconGeometry()
-	opts := render.Options{
-		Theme:   cfg.Preferences().Theme,
-		Mode:    cfg.Mode(),
-		Palette: render.PaletteFrom(cfg.Palette(), dark),
-		Scale:   geometry.PixelScale,
-	}
+	return cells
+}
 
-	if a.backend.Layout() == tray.LayoutStrip {
-		icon := render.StripCells(cells, opts)
+func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData {
+	cells := a.trayCells(cfg, snap)
+	dark := a.backend.Appearance() == tray.AppearanceDark
+	design := a.iconDesign(cfg, len(cells))
+	if design.key == config.MacStyleKey {
+		icon := design.draw(cells, dark, design.geometry.PixelScale)
 		data, err := render.PNG(icon.Image)
 		if err != nil {
 			log.Printf("render: %v", err)
@@ -637,15 +663,13 @@ func (a *app) renderIcon(cfg *config.Config, snap *model.Snapshot) tray.IconData
 		}
 		return tray.IconData{
 			Bytes:    data,
-			WidthPt:  float64(icon.DotsW) * geometry.DotSize,
-			HeightPt: float64(icon.DotsH) * geometry.DotSize,
+			WidthPt:  float64(icon.DotsW) * design.geometry.DotSize,
+			HeightPt: float64(icon.DotsH) * design.geometry.DotSize,
 		}
 	}
 
+	base := design.draw(cells, dark, 1).Image
 	data, err := render.ICO(func(size int) *image.RGBA {
-		o := opts
-		o.Scale = 1
-		base := render.SquareCells(cells, o, geometry.WindowsLayout).Image
 		return render.ResizeNearest(base, size)
 	})
 	if err != nil {
@@ -819,6 +843,7 @@ const (
 	idRefresh       = "refresh"
 	idConfig        = "config"
 	idAutostart     = "autostart"
+	idRestart       = "restart"
 	idQuit          = "quit"
 	idModePfx       = "mode:"
 	idSourcePfx     = "source:"
@@ -930,6 +955,7 @@ func buildMenu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.P
 		// has no room for a row that only says "About".
 		tray.Item{Title: "usagebat " + version.String(), Disabled: true},
 		tray.Item{ID: idHomepage, Title: p.T("viewOnGitHub"), Indent: 1, Tooltip: homepageURL},
+		tray.Item{ID: idRestart, Title: p.T("restart")},
 		tray.Item{ID: idQuit, Title: p.T("quit")},
 	)
 	return items
@@ -1049,6 +1075,8 @@ func (a *app) perform(id string) error {
 	case id == idQuit:
 		a.backend.Quit()
 		return nil
+	case id == idRestart:
+		return a.restart()
 	case id == idInstallUpdate:
 		return a.startInstall()
 	case id == idUpdatePage:

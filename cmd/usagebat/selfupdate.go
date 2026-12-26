@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,8 +20,7 @@ import (
 )
 
 // idInstallUpdate downloads, checks and installs the release the last check
-// found, then restarts into it. Nothing restarts the app unless this is
-// clicked.
+// found, then restarts into it.
 const idInstallUpdate = "update:install"
 
 // installTimeout bounds a whole update, download included.
@@ -30,14 +30,16 @@ const installTimeout = 15 * time.Minute
 // the server goes away with the app.
 var restartDelay = 500 * time.Millisecond
 
-// installer tracks the one update that may be under way.
+// An update and a manual restart must never launch competing copies.
 type installer struct {
-	mu      sync.Mutex
-	running bool
-	err     error
+	mu         sync.Mutex
+	running    bool
+	restarting bool
+	err        error
 	// install does the work. It is a field so tests can stand in for the
 	// network and the file system.
-	install func(ctx context.Context, release *update.Release) error
+	install  func(ctx context.Context, release *update.Release) error
+	relaunch func() error
 }
 
 // state reports whether an update is being installed and why the last one
@@ -46,6 +48,45 @@ func (in *installer) state() (running bool, err error) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return in.running, in.err
+}
+
+// relaunchCurrent works for local builds too. Standalone executables on
+// macOS have no bundle for Launch Services to open.
+func relaunchCurrent() error {
+	target, err := selfupdate.Current()
+	if errors.Is(err, selfupdate.ErrUnsupported) {
+		return launchDetached("-wait-pid", strconv.Itoa(os.Getpid()))
+	}
+	if err != nil {
+		return err
+	}
+	return selfupdate.Relaunch(target, os.Getpid())
+}
+
+func (a *app) restart() error {
+	a.updater.mu.Lock()
+	if a.updater.running || a.updater.restarting {
+		a.updater.mu.Unlock()
+		return nil
+	}
+	a.updater.restarting = true
+	a.updater.mu.Unlock()
+
+	relaunch := a.updater.relaunch
+	if relaunch == nil {
+		relaunch = relaunchCurrent
+	}
+	if err := relaunch(); err != nil {
+		a.updater.mu.Lock()
+		a.updater.restarting = false
+		a.updater.mu.Unlock()
+		p := i18n.New(a.currentConfig().LanguageSetting())
+		_ = a.backend.Notify(tray.Notification{Title: p.T("restartFailed"), Body: err.Error()})
+		return err
+	}
+	// Leave the guard set until the tray loop has actually stopped.
+	a.backend.Quit()
+	return nil
 }
 
 // selfUpdatable says whether this copy can replace itself, and why not. It
@@ -102,7 +143,7 @@ func (a *app) startInstall() error {
 		return err
 	}
 	a.updater.mu.Lock()
-	if a.updater.running {
+	if a.updater.running || a.updater.restarting {
 		a.updater.mu.Unlock()
 		return nil
 	}
@@ -152,6 +193,14 @@ func (a *app) redrawMenu() {
 // app's own commands.
 func (a *app) menu(cfg *config.Config, snap *model.Snapshot, now time.Time, p i18n.Printer) []tray.Item {
 	items := buildMenu(cfg, snap, now, p)
+	if running, _ := a.updater.state(); running {
+		for i := range items {
+			if items[i].ID == idRestart {
+				items[i].Disabled = true
+				break
+			}
+		}
+	}
 	offer, ok := a.updateItem(p)
 	if !ok {
 		return items

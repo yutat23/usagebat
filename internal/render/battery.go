@@ -166,25 +166,21 @@ func filledColumns(st model.WindowStatus, width int) int {
 	return n
 }
 
-// drawBattery paints the sprite with its top-left at (x, y).
-func drawBattery(c *canvas, x, y int, st model.WindowStatus, o Options, withText bool) {
+// drawBattery also fits the square tray by narrowing the case by one dot.
+func drawBattery(c *canvas, x, y, width int, st model.WindowStatus, o Options, txt string) {
 	accent := o.Palette.accent(st)
-	c.strokeRect(x, y, bodyW, batteryH, accent)
-	c.fillRect(x+bodyW, y+(batteryH-tipH)/2, tipW, tipH, accent)
-
-	// The whole interior is painted — spent capacity in a pale tint, remaining
-	// capacity in the accent — so the digits always sit on a known backdrop.
-	filled := filledColumns(st, innerW)
-	c.fillRect(x+innerX, y+innerY, innerW, innerH, pale(accent))
+	c.strokeRect(x, y, width, batteryH, accent)
+	c.fillRect(x+width, y+(batteryH-tipH)/2, tipW, tipH, accent)
+	filled := filledColumns(st, width-2)
+	c.fillRect(x+innerX, y+innerY, width-2, innerH, o.Palette.track(accent))
 	c.fillRect(x+innerX, y+innerY, filled, innerH, accent)
 
-	if !withText {
+	if o.Mode != config.ModeBoth {
 		return
 	}
-	txt := gaugeText(st)
-	tx := x + innerX + (innerW-textWidth(txt))/2
+	tx := x + (width-textWidth(txt))/2
 	ty := y + innerY + (innerH-glyphH)/2
-	drawText(c, tx, ty, txt, solid(o.Palette.TextOnFill))
+	drawText(c, tx, ty, txt, o.Palette.gaugeInk(c, accent))
 }
 
 // Strip renders the wide layout used on macOS: one cell per window, each a
@@ -248,9 +244,28 @@ func stripCellCanvas(item Cell, o Options) *canvas {
 	label := service + period
 	st := item.Status
 	labelW := textWidth(label)
-	if o.Theme == "compact" || o.Theme == "minimal" {
+	if o.Theme == "side" && o.Mode != config.ModePercent {
+		const offset = 11
+		txt := percentText(st)
+		w := labelW
+		y := (16 - glyphH) / 2
+		if o.Mode == config.ModeBoth {
+			w, y = max(w, textWidth(txt)), 1
+		}
+		c := newCanvas(offset+w, 16)
+		drawUpright(c, 0, 9, st, o.Palette)
+		drawCellLabel(c, offset+(w-labelW)/2, y, service, period, item.Service, o.Palette)
+		if o.Mode == config.ModeBoth {
+			drawText(c, offset+(w-textWidth(txt))/2, 10, txt, solid(o.Palette.accent(st)))
+		}
+		return c
+	}
+	if o.Theme == "compact" || o.Theme == "minimal" || (o.Theme == "blocks" && o.Mode != config.ModePercent) {
 		txt := gaugeText(st)
 		w := max(labelW, textWidth(txt))
+		if o.Theme == "blocks" {
+			w = max(w, 19)
+		}
 		if o.Theme == "compact" && service != "" {
 			period = ""
 			labelW = textWidth(service)
@@ -262,17 +277,23 @@ func stripCellCanvas(item Cell, o Options) *canvas {
 			txt = strings.TrimSuffix(txt, "%")
 		}
 		c := newCanvas(w, 16)
-		drawCellLabel(c, (w-labelW)/2, service, period, item.Service, o.Palette)
+		drawCellLabel(c, (w-labelW)/2, 0, service, period, item.Service, o.Palette)
 		accent := o.Palette.accent(st)
 		if o.Mode != config.ModeBattery {
 			drawText(c, (w-textWidth(txt))/2, 7, txt, solid(accent))
 		}
-		if o.Mode != config.ModePercent {
+		if o.Theme == "blocks" {
+			y := 13
+			if o.Mode == config.ModeBattery {
+				y = 7
+			}
+			drawBlocks(c, y, 16-y, st, o.Palette)
+		} else if o.Mode != config.ModePercent {
 			h := 2
 			if o.Mode == config.ModeBattery {
 				h = 7
 			}
-			c.fillRect(0, 16-h, w, h, pale(accent))
+			c.fillRect(0, 16-h, w, h, o.Palette.track(accent))
 			c.fillRect(0, 16-h, filledColumns(st, w), h, accent)
 		}
 		return c
@@ -291,15 +312,13 @@ func stripCellCanvas(item Cell, o Options) *canvas {
 	}
 	c := newCanvas(cellW, labelH+labelGap+artH)
 
-	drawCellLabel(c, (cellW-labelW)/2, service, period, item.Service, o.Palette)
+	drawCellLabel(c, (cellW-labelW)/2, 0, service, period, item.Service, o.Palette)
 
 	ax, ay := (cellW-artW)/2, labelH+labelGap
 	if o.Mode == config.ModePercent {
-		// No painted backdrop here, so the accent is darkened to stay legible on
-		// a light menu bar without disappearing on a dark one.
-		drawText(c, ax, ay, percentText(st), solid(ink(o.Palette.accent(st))))
+		drawText(c, ax, ay, percentText(st), solid(o.Palette.accent(st)))
 	} else {
-		drawBattery(c, ax, ay, st, o, o.Mode == config.ModeBoth)
+		drawBattery(c, ax, ay, bodyW, st, o, gaugeText(st))
 	}
 	return c
 }
@@ -328,7 +347,7 @@ func cellLabels(item Cell) (string, string) {
 	}
 }
 
-func drawCellLabel(c *canvas, x int, service, period, source string, p Palette) {
+func drawCellLabel(c *canvas, x, y int, service, period, source string, p Palette) {
 	if service != "" {
 		col := p.Period
 		switch source {
@@ -341,11 +360,11 @@ func drawCellLabel(c *canvas, x int, service, period, source string, p Palette) 
 		case model.SourceAntigravity:
 			col = p.Antigravity
 		}
-		drawText(c, x, 0, service, solid(col))
+		drawText(c, x, y, service, solid(col))
 		x += textWidth(service) + glyphGap
 	}
 	if period != "" {
-		drawText(c, x, 0, period, solid(p.Period))
+		drawText(c, x, y, period, solid(p.Period))
 	}
 }
 
@@ -365,36 +384,17 @@ func Square(windows []model.Window, st map[model.Window]model.WindowStatus, o Op
 	return SquareCells(items, o, layout)
 }
 
-// SquareCells renders one bar per provider/limit cell in the Windows tray.
+// SquareCells draws one gauge or a set of bars on the Windows tray grid.
 func SquareCells(items []Cell, o Options, layout string) *Icon {
 	o = themed(o)
 	c := newCanvas(squareDots, squareDots)
 	if len(items) == 0 {
 		return &Icon{Image: c.toImage(o.Scale), DotsW: squareDots, DotsH: squareDots}
 	}
-	if o.Theme == "minimal" || o.Theme == "compact" {
-		if len(items) > 1 && layout != "single" {
-			drawSquareStack(c, items, o)
-		} else {
-			st := mostConstrainedCells(items)
-			txt := strings.TrimSuffix(gaugeText(st), "%")
-			col := o.Palette.accent(st)
-			if o.Mode != config.ModeBattery {
-				drawText(c, (16-textWidth(txt))/2, 4, txt, solid(col))
-			}
-			if o.Mode != config.ModePercent {
-				h := 3
-				if o.Mode == config.ModeBattery {
-					h = 12
-				}
-				c.fillRect(0, 14-h, 16, h, pale(col))
-				c.fillRect(0, 14-h, filledColumns(st, 16), h, col)
-			}
-		}
-	} else if layout == "single" || len(items) == 1 {
-		drawSquareSingle(c, items, o)
-	} else {
+	if len(items) > 1 && layout != "single" {
 		drawSquareStack(c, items, o)
+	} else {
+		drawSquareSingle(c, mostConstrainedCells(items), o)
 	}
 	return &Icon{Image: c.toImage(o.Scale), DotsW: squareDots, DotsH: squareDots}
 }
@@ -412,64 +412,68 @@ func drawSquareStack(c *canvas, items []Cell, o Options) {
 	totalH := n*barH + gap*(n-1)
 	y := (squareDots - totalH) / 2
 
-	for _, item := range items {
+	for i, item := range items {
 		s := item.Status
 		accent := o.Palette.accent(s)
-		if o.Theme == "compact" {
-			c.fillRect(0, y+barH/2, 16, 2, pale(accent))
-			c.fillRect(0, y+barH/2, filledColumns(s, 16), 2, accent)
-			y += barH + gap
-			continue
-		}
-		if barH < 3 || o.Theme == "minimal" {
-			c.fillRect(0, y, squareDots, barH, pale(accent))
+		track := o.Palette.track(accent)
+		switch {
+		case o.Theme == "columns":
+			drawUpright(c, i*(barH+gap), barH, s, o.Palette)
+		case o.Theme == "blocks":
+			drawBlocks(c, y, barH, s, o.Palette)
+		case o.Theme == "compact":
+			top := y + (barH-2)/2
+			c.fillRect(0, top, squareDots, 2, track)
+			c.fillRect(0, top, filledColumns(s, squareDots), 2, accent)
+		case barH < 3 || o.Theme == "minimal":
+			c.fillRect(0, y, squareDots, barH, track)
 			c.fillRect(0, y, filledColumns(s, squareDots), barH, accent)
-			y += barH + gap
-			continue
+		default:
+			c.strokeRect(0, y, squareDots, barH, accent)
+			c.fillRect(1, y+1, squareDots-2, barH-2, track)
+			c.fillRect(1, y+1, filledColumns(s, squareDots-2), barH-2, accent)
 		}
-		c.strokeRect(0, y, squareDots, barH, accent)
-		// The bar is the only channel available at this size; there is no room
-		// for digits, so the display mode does not change what is drawn.
-		c.fillRect(1, y+1, squareDots-2, barH-2, pale(accent))
-		c.fillRect(1, y+1, filledColumns(s, squareDots-2), barH-2, accent)
 		y += barH + gap
 	}
 }
 
-// squareBattery geometry: 14-wide body + 2-wide terminal fills the 16-dot grid.
-const (
-	sqBodyW  = 14
-	sqInnerW = sqBodyW - 2
-)
-
-func drawSquareSingle(c *canvas, items []Cell, o Options) {
-	s := mostConstrainedCells(items)
-	accent := o.Palette.accent(s)
-	y := (squareDots - batteryH) / 2
-
-	c.strokeRect(0, y, sqBodyW, batteryH, accent)
-	c.fillRect(sqBodyW, y+(batteryH-tipH)/2, tipW, tipH, accent)
-
-	c.fillRect(1, y+1, sqInnerW, innerH, pale(accent))
-	c.fillRect(1, y+1, filledColumns(s, sqInnerW), innerH, accent)
-
-	if o.Mode == config.ModeBattery {
+func drawSquareSingle(c *canvas, st model.WindowStatus, o Options) {
+	col := o.Palette.accent(st)
+	txt := strings.TrimSuffix(gaugeText(st), "%")
+	if o.Mode == config.ModePercent {
+		if o.Theme != "minimal" {
+			txt = percentText(st)
+		}
+		drawText(c, (squareDots-textWidth(txt))/2, (squareDots-glyphH)/2, txt, solid(col))
 		return
 	}
-	// Only two digits fit; a full battery needs no number.
-	txt := ""
-	switch {
-	case !s.Known:
-		txt = "?"
-	case s.RemainingPercent() < 99.5:
-		txt = fmt.Sprintf("%02d", int(math.Round(s.RemainingPercent())))
+	switch o.Theme {
+	case "minimal", "compact", "blocks":
+		y := 10
+		if o.Mode == config.ModeBattery {
+			y = 2
+		} else {
+			drawText(c, (squareDots-textWidth(txt))/2, 3, txt, solid(col))
+		}
+		if o.Theme == "blocks" {
+			drawBlocks(c, y, 14-y, st, o.Palette)
+		} else {
+			c.fillRect(0, y, squareDots, 14-y, o.Palette.track(col))
+			c.fillRect(0, y, filledColumns(st, squareDots), 14-y, col)
+		}
+	case "vertical":
+		drawUpright(c, 1, 14, st, o.Palette)
+		if o.Mode == config.ModeBoth {
+			drawText(c, (squareDots-textWidth(txt))/2, 6, txt, o.Palette.gaugeInk(c, col))
+		}
+	case "ring":
+		drawRing(c, st, o.Palette)
+		if o.Mode == config.ModeBoth {
+			drawText(c, (squareDots-textWidth(txt))/2, 5, txt, solid(col))
+		}
+	default:
+		drawBattery(c, 0, (squareDots-batteryH)/2, squareDots-tipW, st, o, txt)
 	}
-	if txt == "" {
-		return
-	}
-	tx := 1 + (sqInnerW-textWidth(txt))/2
-	ty := y + 1 + (innerH-glyphH)/2
-	drawText(c, tx, ty, txt, solid(o.Palette.TextOnFill))
 }
 
 // mostConstrained returns the window with the least remaining capacity, which
