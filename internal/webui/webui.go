@@ -69,6 +69,8 @@ const (
 type Option struct {
 	Value string
 	Label string
+	// Optional examples rendered for the browser's light and dark themes.
+	Image, DarkImage template.URL
 	// The rest apply to buttons: whether this one is the current choice,
 	// whether it can be used, what to ask before posting it, what to say
 	// afterwards, and whether it is destructive.

@@ -342,8 +342,14 @@ func TestSettingsPageRowsAreAllHandled(t *testing.T) {
 // Nothing arriving over a socket should be able to close the app.
 func TestApplySettingRefusesQuit(t *testing.T) {
 	a := &app{cfg: config.Default(), backend: &stubBackend{}, refresh: make(chan struct{}, 1)}
-	if err := a.applySetting(idQuit, ""); err != nil {
-		t.Fatal(err)
+	a.updater.relaunch = func() error {
+		t.Fatal("the settings page must not be able to restart")
+		return nil
+	}
+	for _, id := range []string{idQuit, idRestart} {
+		if err := a.applySetting(id, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := a.backend.(*stubBackend).quitCount(); got != 0 {
 		t.Fatalf("quit count = %d; the settings page must not be able to quit", got)

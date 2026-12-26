@@ -22,9 +22,9 @@ const idResetColorsPfx = "colors:reset:"
 // appearanceSections is the Appearance panel: a preview of the icon, the
 // thresholds that pick a gauge's colour, and each theme's colours side by
 // side.
-func (a *app) appearanceSections(cfg *config.Config, p i18n.Printer, f fields) []webui.Section {
+func (a *app) appearanceSections(cfg *config.Config, design iconDesign, p i18n.Printer, f fields) []webui.Section {
 	editable := cfg.EditableSettings()
-	out := []webui.Section{previewSection(cfg, p)}
+	out := []webui.Section{design.previewSection(nil, p)}
 
 	threshold := func(key, label string, value float64, detail string) webui.Row {
 		row := f.input(key, label, strconv.FormatFloat(value, 'f', -1, 64), "number", "1", "100", p.T(detail))
@@ -77,10 +77,9 @@ func themeValues(t config.ThemeColors) map[string]string {
 	}
 }
 
-// previewIcon draws the icon as it would look with these colours, with one
-// gauge in each state so every fill colour shows.
-func previewIcon(cfg *config.Config, dark bool) template.URL {
-	colors := cfg.Palette()
+// samples shows as many colour bands as the tray shape can fit.
+func (d iconDesign) samples() []render.Cell {
+	colors := d.colors
 	sample := func(service string, w model.Window, used float64) render.Cell {
 		return render.Cell{Service: service, Period: w.Label(),
 			Status: model.WindowStatus{Window: w, Known: true, UsedPercent: used}}
@@ -92,9 +91,17 @@ func previewIcon(cfg *config.Config, dark bool) template.URL {
 		{Service: model.SourceAntigravity, Period: model.Window5h.Label(),
 			Status: model.WindowStatus{Window: model.Window5h}},
 	}
-	icon := render.StripCells(cells, render.Options{
-		Theme: cfg.Preferences().Theme, Mode: cfg.Mode(), Palette: render.PaletteFrom(colors, dark), Scale: 3,
-	})
+	switch d.key {
+	case config.WindowsStyleKey:
+		return cells[:1]
+	case config.WindowsStackStyleKey:
+		return cells[:squareCellLimit]
+	}
+	return cells
+}
+
+func (d iconDesign) previewIcon(cells []render.Cell, dark bool, scale int) template.URL {
+	icon := d.draw(cells, dark, scale)
 	data, err := render.PNG(icon.Image)
 	if err != nil {
 		log.Printf("preview: %v", err)

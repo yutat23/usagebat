@@ -44,7 +44,7 @@ func (m DisplayMode) Title() string {
 
 // SchemaVersion is the config layout this build writes. Bumping it makes
 // migrate rewrite the file once, so an added setting appears with its default.
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 // Config is the on-disk configuration.
 type Config struct {
@@ -127,14 +127,17 @@ type LimitDisplay struct {
 	Windows      []string `json:"windows"`
 }
 
-// Icon holds rendering geometry.
+// Icon holds rendering geometry and the design for each tray shape.
 type Icon struct {
 	// DotSize is the logical size in points of one art dot (macOS).
 	DotSize float64 `json:"dotSize"`
 	// PixelScale is how many bitmap pixels one art dot becomes.
 	PixelScale int `json:"pixelScale"`
 	// WindowsLayout is "stack" (three mini bars) or "single" (one battery).
-	WindowsLayout string `json:"windowsLayout"`
+	WindowsLayout     string `json:"windowsLayout"`
+	MacStyle          string `json:"macStyle"`
+	WindowsStyle      string `json:"windowsStyle"`
+	WindowsStackStyle string `json:"windowsStackStyle"`
 }
 
 // Colors holds the palette and the thresholds that pick between them.
@@ -334,9 +337,12 @@ func Default() *Config {
 		},
 		RefreshSeconds: 60,
 		Icon: Icon{
-			DotSize:       1.2,
-			PixelScale:    2,
-			WindowsLayout: "stack",
+			DotSize:           1.2,
+			PixelScale:        2,
+			WindowsLayout:     "stack",
+			MacStyle:          "pixel",
+			WindowsStyle:      "pixel",
+			WindowsStackStyle: "pixel",
 		},
 		Colors: Colors{
 			Light: ThemeColors{
@@ -458,7 +464,8 @@ func Load() (*Config, error) {
 // and dark palettes. V6 added localization and reset-expiry notifications.
 // V7 added the update check. V8 added independently named Claude profiles.
 // V9 added Cursor. V10 added Antigravity. V11 added the service order and
-// the overview's own chart selection; normalise fills both in.
+// the overview's own chart selection; normalise fills both in. V13 separates
+// the three icon designs from the quick view theme.
 func (c *Config) migrate(data []byte) bool {
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(data, &raw) != nil {
@@ -500,6 +507,15 @@ func (c *Config) migrate(data []byte) bool {
 	}
 	if version < 10 {
 		c.DisplaySources = append(c.DisplaySources, model.SourceAntigravity)
+	}
+	if version < 13 {
+		c.Icon.MacStyle = c.Planner.Theme
+		c.Icon.WindowsStyle = c.Planner.Theme
+		c.Icon.WindowsStackStyle = c.Planner.Theme
+		// Compact and minimal drew the same single Windows gauge.
+		if c.Icon.WindowsStyle == "compact" {
+			c.Icon.WindowsStyle = "minimal"
+		}
 	}
 	c.migrateCodexHomes()
 	if len(c.Sources.ClaudeCode.Profiles) == 0 {
@@ -658,6 +674,9 @@ func (c *Config) normalise() {
 	if c.Icon.WindowsLayout != "stack" && c.Icon.WindowsLayout != "single" {
 		c.Icon.WindowsLayout = "stack"
 	}
+	c.Icon.MacStyle = c.Icon.Style(MacStyleKey, ModeBoth)
+	c.Icon.WindowsStyle = c.Icon.Style(WindowsStyleKey, ModeBoth)
+	c.Icon.WindowsStackStyle = c.Icon.Style(WindowsStackStyleKey, ModeBoth)
 	c.ServiceOrder = normaliseOrder(c.ServiceOrder)
 	if c.Overview.RangeDays < 1 {
 		c.Overview.RangeDays = 7
@@ -1332,6 +1351,8 @@ func (c *Config) SetEditableSetting(key, value string) error {
 		} else {
 			c.Icon.WindowsLayout = value
 		}
+	case MacStyleKey, WindowsStyleKey, WindowsStackStyleKey:
+		err = c.Icon.setStyle(key, value)
 	case "colors.warnBelow":
 		var parsed float64
 		parsed, err = boundedFloat(value, 1, 100)

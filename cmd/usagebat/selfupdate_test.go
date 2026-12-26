@@ -31,6 +31,65 @@ func menuIDs(items []tray.Item) []string {
 	return ids
 }
 
+func TestRestartAboveQuit(t *testing.T) {
+	a := &app{cfg: config.Default()}
+	for lang, title := range map[string]string{"ja": "再起動", "en": "Restart"} {
+		menu := a.menu(a.cfg, &model.Snapshot{}, time.Now(), i18n.New(lang))
+		restart := menu[len(menu)-2]
+		if restart.ID != idRestart || restart.Title != title || restart.Disabled || menu[len(menu)-1].ID != idQuit {
+			t.Fatalf("%s menu tail: %+v", lang, menu[len(menu)-2:])
+		}
+	}
+}
+
+func TestRestartWaitsForLaunchAndExcludesUpdates(t *testing.T) {
+	releaseBuild(t, nil)
+	backend := &stubBackend{}
+	a := &app{cfg: config.Default(), backend: backend}
+	a.latest.Store(&update.Release{Version: "9.9.9"})
+	started, proceed := make(chan struct{}), make(chan struct{})
+	a.updater.relaunch = func() error {
+		close(started)
+		<-proceed
+		return nil
+	}
+	a.updater.install = func(context.Context, *update.Release) error {
+		t.Error("started an update during restart")
+		return errors.New("unexpected update")
+	}
+	done := make(chan struct{})
+	go func() {
+		a.onClick(idRestart)
+		close(done)
+	}()
+	<-started
+	a.onClick(idRestart)
+	a.onClick(idInstallUpdate)
+	if running, _ := a.updater.state(); running || backend.quitCount() != 0 {
+		t.Error("update or quit while starting the new copy")
+	}
+	close(proceed)
+	<-done
+	a.onClick(idRestart)
+	if got := backend.quitCount(); got != 1 {
+		t.Fatalf("quit count = %d, want 1", got)
+	}
+}
+
+func TestRestartFailureKeepsAppRunningAndAllowsRetry(t *testing.T) {
+	backend := &stubBackend{}
+	a := &app{cfg: config.Default(), backend: backend}
+	failed := errors.New("cannot launch")
+	a.updater.relaunch = func() error { return failed }
+	if err := a.perform(idRestart); !errors.Is(err, failed) || backend.quitCount() != 0 {
+		t.Fatalf("failed restart: err = %v, quits = %d", err, backend.quitCount())
+	}
+	a.updater.relaunch = func() error { return nil }
+	if err := a.perform(idRestart); err != nil || backend.quitCount() != 1 {
+		t.Fatalf("retry: err = %v, quits = %d", err, backend.quitCount())
+	}
+}
+
 func TestUpdateOfferSitsAboveTheAppCommands(t *testing.T) {
 	releaseBuild(t, nil)
 	a := &app{cfg: config.Default()}
@@ -101,6 +160,15 @@ func TestAnUpdateInstallsOnceThenRestarts(t *testing.T) {
 	if rows := a.updateRows(i18n.New("en")); !rows[0].Disabled {
 		t.Fatalf("settings row while installing = %+v, want it disabled", rows[0])
 	}
+	a.updater.relaunch = func() error {
+		t.Fatal("manual restart during installation")
+		return nil
+	}
+	menu := a.menu(a.cfg, a.snap.Load(), time.Now(), i18n.New("en"))
+	if item := menu[len(menu)-2]; item.ID != idRestart || !item.Disabled {
+		t.Fatalf("restart while installing = %+v, want it disabled", item)
+	}
+	a.onClick(idRestart)
 
 	proceed <- nil
 	waitFor(t, func() bool { return backend.quitCount() == 1 })

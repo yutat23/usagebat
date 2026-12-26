@@ -13,12 +13,12 @@ const (
 	createNewProcessGroup = 0x00000200
 )
 
-func launchDetached() error {
+func launchDetached(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	args := append([]string{"--foreground"}, os.Args[1:]...)
+	args = append([]string{"--foreground"}, args...)
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{

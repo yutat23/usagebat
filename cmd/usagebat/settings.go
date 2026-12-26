@@ -61,9 +61,8 @@ var errRefreshTimeout = errors.New("refresh did not finish in time")
 
 func (a *app) applyRow(id, value string) error {
 	switch id {
-	case idQuit:
-		// The page has no quit row. Nothing that arrives over a socket should
-		// be able to close the app, whatever else it got hold of.
+	case idQuit, idRestart:
+		// Only the native tray menu can quit or restart the app directly.
 		return nil
 	case idRefresh:
 		return a.refreshAndWait()
@@ -218,10 +217,12 @@ func (a *app) buildPage(withCharts bool) webui.Page {
 	for _, family := range cfg.Services() {
 		add(servicePanel(family), a.serviceSections(cfg, snap, p, f, family))
 	}
-	add(panelIcon, a.iconSections(cfg, snap, p, f))
+	cells := a.trayCells(cfg, snap)
+	design := a.iconDesign(cfg, len(cells))
+	add(panelIcon, a.iconSections(cfg, design, cells, p))
 	add(panelNotifications, a.notificationSections(cfg, p, f))
 	add(panelHistory, a.historySections(cfg, p, f))
-	add(panelAppearance, a.appearanceSections(cfg, p, f))
+	add(panelAppearance, a.appearanceSections(cfg, design, p, f))
 	add(panelGeneral, a.generalSections(cfg, snap, p, f))
 	return page
 }

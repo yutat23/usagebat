@@ -181,14 +181,19 @@ func TestV9MigrationAddsAntigravityWithoutChangingExistingSelections(t *testing.
 	}
 }
 
+func setConfigHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("APPDATA", dir)
+}
+
 // A hand-edited file can be valid JSON with a wrong type somewhere. Unmarshal
 // applies everything it parsed before failing and normalise() never runs on
 // that path, so Load must not hand back the half-applied struct: a zero refresh
 // interval reaches time.NewTicker and takes the whole app down.
 func TestMalformedConfigStillYieldsUsableValues(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setConfigHome(t, t.TempDir())
 	path, err := Path()
 	if err != nil {
 		t.Fatal(err)
@@ -217,8 +222,7 @@ func TestMalformedConfigStillYieldsUsableValues(t *testing.T) {
 // The config path is unresolvable when the environment has no home directory.
 // Losing persistence is acceptable; handing the caller a nil config is not.
 func TestLoadWithoutAHomeStillReturnsAConfig(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", "")
+	setConfigHome(t, "")
 	cfg, err := Load()
 	if cfg == nil {
 		t.Fatalf("Load returned no config (err=%v)", err)
@@ -232,9 +236,7 @@ func TestLoadWithoutAHomeStillReturnsAConfig(t *testing.T) {
 // mistaken for a hand edit reloads the config and rebuilds every provider,
 // throwing away their incremental read state and usage-command throttle.
 func TestOwnSaveIsNotAnExternalEdit(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setConfigHome(t, t.TempDir())
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -250,9 +252,7 @@ func TestOwnSaveIsNotAnExternalEdit(t *testing.T) {
 }
 
 func TestHandEditIsDetectedAndAcknowledged(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setConfigHome(t, t.TempDir())
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
