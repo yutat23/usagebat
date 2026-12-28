@@ -15,6 +15,7 @@ func TestPanelBounds(t *testing.T) {
 		work   win.RECT
 		dpi    uint32
 		anchor win.POINT
+		height int32
 		widget bool
 		saved  widgetFrame
 		want   win.RECT
@@ -31,6 +32,14 @@ func TestPanelBounds(t *testing.T) {
 		{
 			name: "short work area", dpi: 144, work: win.RECT{Right: 960, Bottom: 600},
 			anchor: win.POINT{X: 480, Y: 580}, want: win.RECT{Left: 177, Top: 12, Right: 783, Bottom: 588},
+		},
+		{
+			name: "fitted above bottom taskbar", work: desktop, dpi: 96, anchor: win.POINT{X: 1900, Y: 1060}, height: 300,
+			want: win.RECT{Left: 1508, Top: 732, Right: 1912, Bottom: 1032},
+		},
+		{
+			name: "fitted below top taskbar", dpi: 96, work: win.RECT{Top: 40, Right: 1920, Bottom: 1080},
+			anchor: win.POINT{X: 960, Y: 20}, height: 300, want: win.RECT{Left: 758, Top: 48, Right: 1162, Bottom: 348},
 		},
 		{
 			name: "first widget centered", work: desktop, dpi: 96, widget: true,
@@ -50,10 +59,27 @@ func TestPanelBounds(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := panelBounds(tt.work, tt.dpi, tt.anchor, tt.widget, tt.saved); got != tt.want {
+			height := tt.height
+			if height == 0 {
+				height = popupMaxHeight
+			}
+			if got := panelBounds(tt.work, tt.dpi, tt.anchor, height, tt.widget, tt.saved); got != tt.want {
 				t.Fatalf("bounds = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFittedHeight(t *testing.T) {
+	for _, dpi := range []uint32{96, 120, 144, 168, 192} {
+		if low, high := fittedHeight(1, dpi), fittedHeight(5000, dpi); low != popupMinHeight || high != popupMaxHeight {
+			t.Fatalf("limits at %d dpi = %d, %d", dpi, low, high)
+		}
+		for h := pixels(popupMinHeight, dpi); h <= pixels(popupMaxHeight, dpi); h++ {
+			if got := pixels(fittedHeight(h, dpi), dpi); got < h || got > h+2 {
+				t.Fatalf("height %d at %d dpi became %d", h, dpi, got)
+			}
+		}
 	}
 }
 

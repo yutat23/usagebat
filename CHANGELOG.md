@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2 — 2026-12-28
+
+- On Windows, Quick view now fits its height to the content, as on macOS. The edge next to the taskbar stays in place, and longer content still scrolls.
+
 ## 0.11.1 — 2026-12-28
 
 - On macOS, Quick view now fits its height to the content instead of leaving empty space below the footer. Longer content still scrolls.

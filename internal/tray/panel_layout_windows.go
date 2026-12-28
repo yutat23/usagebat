@@ -57,9 +57,23 @@ func widgetMinimum(dpi uint32) win.POINT {
 	return win.POINT{X: pixels(266, dpi), Y: pixels(160, dpi)}
 }
 
-func panelBounds(work win.RECT, dpi uint32, anchor win.POINT, widget bool, saved widgetFrame) win.RECT {
+// Quick view follows its content between these heights, in 96-dpi units. The
+// lower bound keeps the forecast panel usable; taller content scrolls.
+const popupMinHeight, popupMaxHeight = 240, 605
+
+// popupHeight keeps the last height so Quick view does not visibly shrink each
+// time it opens. Only the tray thread uses it.
+var popupHeight int32 = popupMaxHeight
+
+// fittedHeight rounds up so that scaling back never cuts off the last pixel.
+func fittedHeight(height int32, dpi uint32) int32 {
+	units := (int64(height)*96 + int64(dpi) - 1) / int64(dpi)
+	return int32(max(popupMinHeight, min(popupMaxHeight, units)))
+}
+
+func panelBounds(work win.RECT, dpi uint32, anchor win.POINT, height int32, widget bool, saved widgetFrame) win.RECT {
 	gap := min(pixels(8, dpi), (work.Width()-1)/2, (work.Height()-1)/2)
-	w, h := pixels(404, dpi), pixels(605, dpi)
+	w, h := pixels(404, dpi), pixels(height, dpi)
 	x, y := anchor.X-w/2, anchor.Y-gap-h
 	if y < work.Top && anchor.Y < work.Top+work.Height()/2 {
 		y = anchor.Y + gap
@@ -103,7 +117,7 @@ func (p *panel) placement() (win.RECT, error) {
 	if win.FAILED(win.GetDpiForMonitor(win.HMONITOR(monitor), win.MDT_EFFECTIVE_DPI, &dpi, &dpiY)) || dpi == 0 {
 		dpi = 96
 	}
-	return panelBounds(info.RcWork, dpi, p.anchor, p.widget, saved), nil
+	return panelBounds(info.RcWork, dpi, p.anchor, popupHeight, p.widget, saved), nil
 }
 
 func (p *panel) createWindow() error {

@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -14,7 +15,25 @@ import (
 
 	"github.com/tailscale/win"
 	"github.com/yutat23/usagebat/internal/webui"
+	"golang.org/x/sys/windows"
 )
+
+func runScript(t *testing.T, p *panel, script string) {
+	t.Helper()
+	const executeScript = 29
+	view, err := p.controller.get(getWebView)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Release()
+	text, err := windows.UTF16PtrFromString(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := view.call(executeScript, uintptr(unsafe.Pointer(text)), 0); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // This test opens real windows. Opt in on an interactive Windows desktop
 // with USAGEBAT_WEBVIEW2_TEST set to an absolute scratch directory.
@@ -104,6 +123,29 @@ func TestWebViewPanels(t *testing.T) {
 	pump(func() bool { return reads.Load() >= 2 })
 	if win.GetWindowLong(popup.hwnd, win.GWL_STYLE)&win.WS_CAPTION != 0 {
 		t.Error("quick view has a title bar")
+	}
+	// Quick view follows the page height, up to its limit, from a fixed edge.
+	frame := func() (r win.RECT) {
+		win.GetWindowRect(popup.hwnd, &r)
+		return r
+	}
+	scale := win.GetDpiForWindow(popup.hwnd)
+	placed, err := popup.placement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	atBottom := placed.Top < popup.anchor.Y
+	for _, tt := range []struct{ page, want int32 }{{400, 400}, {2000, popupMaxHeight}, {300, 300}, {100, popupMinHeight}} {
+		before := frame()
+		runScript(t, popup, fmt.Sprintf("document.querySelector('main').style.height='%dpx'", tt.page))
+		pump(func() bool { return popupHeight == tt.want })
+		r := frame()
+		if limit, _ := popup.placement(); r != limit || r.Height() > pixels(tt.want, scale) {
+			t.Errorf("page height %d: frame = %+v, want %+v", tt.page, r, limit)
+		}
+		if atBottom && r.Bottom != before.Bottom || !atBottom && r.Top != before.Top {
+			t.Errorf("page height %d moved the edge next to the tray: %+v to %+v", tt.page, before, r)
+		}
 	}
 	win.SendMessage(popup.hwnd, win.WM_ACTIVATE, win.WA_INACTIVE, 0)
 	pump(func() bool { return !win.IsWindowVisible(popup.hwnd) })

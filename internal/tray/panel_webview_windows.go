@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -49,6 +50,7 @@ const (
 	addNavigationStarting   = 7
 	addNavigationCompleted  = 15
 	addProcessFailed        = 25
+	addWebMessageReceived   = 34
 	addNewWindowRequested   = 44
 	addWindowCloseRequested = 59
 
@@ -99,6 +101,7 @@ type navigationCompleted func(*webObject)
 type newWindowRequested func(*webObject)
 type windowCloseRequested func(*webObject)
 type processFailed func(*webObject)
+type webMessageReceived func(*webObject)
 
 func init() {
 	combridge.RegisterVTable[combridge.IUnknown, controllerReady]("{6C4819F3-C9B7-4260-8127-C9F5BDE7F68C}",
@@ -110,6 +113,7 @@ func init() {
 	registerWebEvent[navigationCompleted]("{D33A35BF-1C49-4F98-93AB-006E0533FE1C}")
 	registerWebEvent[newWindowRequested]("{D4C185FE-C81C-4989-97AF-2D3FA7AB5651}")
 	registerWebEvent[processFailed]("{79E0AEA4-990B-42D9-AA1D-0FCC2E5BC7F1}")
+	registerWebEvent[webMessageReceived]("{57213F19-00E6-49FA-8E07-898EA01ECBD2}")
 	registerWebEvent[windowCloseRequested]("{5C19E9E0-092F-486B-AFFA-CA8231913039}")
 }
 
@@ -198,7 +202,7 @@ func (p *panel) navigate() error {
 		return err
 	}
 	defer view.Release()
-	if err := configureWebView(view); err != nil {
+	if err := configureWebView(view, !p.widget); err != nil {
 		return err
 	}
 	if err := subscribe[navigationStarting](view, addNavigationStarting, p.navigationStarting); err != nil {
@@ -223,6 +227,11 @@ func (p *panel) navigate() error {
 	if err := subscribe[processFailed](view, addProcessFailed, p.processFailed); err != nil {
 		return err
 	}
+	if !p.widget {
+		if err := subscribe[webMessageReceived](view, addWebMessageReceived, p.messageReceived); err != nil {
+			return err
+		}
+	}
 	if err := p.resizeWebView(); err != nil {
 		return err
 	}
@@ -238,7 +247,8 @@ func (p *panel) navigate() error {
 	return view.call(navigate, uintptr(unsafe.Pointer(url)))
 }
 
-func configureWebView(view *webObject) error {
+// Only Quick view may post messages, and only its height is read from them.
+func configureWebView(view *webObject, messages bool) error {
 	settings, err := view.get(getSettings)
 	if err != nil {
 		return err
@@ -255,6 +265,9 @@ func configureWebView(view *webObject) error {
 		if err := settings3.call(setting, 0); err != nil {
 			return err
 		}
+	}
+	if messages {
+		return settings3.call(putWebMessageEnabled, 1)
 	}
 	return nil
 }
@@ -286,6 +299,22 @@ func (p *panel) navigationCompleted(a *webObject) {
 		return
 	}
 	p.loaded(nil)
+}
+
+// Resize outside the callback, as for the other window changes.
+func (p *panel) messageReceived(a *webObject) {
+	const getWebMessageAsJSON = 4
+	var text *uint16
+	err := a.call(getWebMessageAsJSON, uintptr(unsafe.Pointer(&text)))
+	if text != nil {
+		defer windows.CoTaskMemFree(unsafe.Pointer(text))
+	}
+	if err != nil || text == nil || p.hwnd == 0 {
+		return
+	}
+	if height, err := strconv.ParseInt(windows.UTF16PtrToString(text), 10, 32); err == nil && height > 0 {
+		win.PostMessage(p.hwnd, wmPanelFit, uintptr(height), 0)
+	}
 }
 
 func (p *panel) processFailed(a *webObject) {

@@ -13,6 +13,7 @@ const (
 	wmOpenPanel       = win.WM_APP + 1
 	wmPanelReady      = win.WM_APP + 2
 	wmPanelFailed     = win.WM_APP + 3
+	wmPanelFit        = win.WM_APP + 4
 	panelStartupTimer = 1
 	panelIdleTimer    = 2
 )
@@ -197,6 +198,19 @@ func (p *panel) dismiss() {
 	}
 }
 
+// fit follows the page height, given in device pixels. The edge next to the
+// tray stays in place.
+func (p *panel) fit(height int32) {
+	dpi := win.GetDpiForWindow(p.hwnd)
+	if p.widget || dpi == 0 {
+		return
+	}
+	popupHeight = fittedHeight(height, dpi)
+	if r, err := p.placement(); err == nil {
+		win.SetWindowPos(p.hwnd, 0, r.Left, r.Top, r.Width(), r.Height(), win.SWP_NOACTIVATE|win.SWP_NOZORDER)
+	}
+}
+
 func (p *panel) reopen() bool {
 	win.KillTimer(p.hwnd, panelIdleTimer)
 	r, err := p.placement()
@@ -237,6 +251,9 @@ func panelWindowProc(hwnd win.HWND, msg uint32, wParam, lParam uintptr) uintptr 
 			} else if wParam == panelIdleTimer && !win.IsWindowVisible(hwnd) {
 				win.DestroyWindow(hwnd)
 			}
+			return 0
+		case wmPanelFit:
+			p.fit(int32(wParam))
 			return 0
 		case wmPanelFailed:
 			win.DestroyWindow(hwnd)
