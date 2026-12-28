@@ -359,9 +359,7 @@ func TestApplySettingRefusesQuit(t *testing.T) {
 // A change the config refuses is reported to the page in the reader's
 // language, instead of the page announcing a save that did not happen.
 func TestRefusedChangesAreReportedNotSaved(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -382,9 +380,7 @@ func TestRefusedChangesAreReportedNotSaved(t *testing.T) {
 // A colour change must not throw away the providers and the readings they
 // cache; a change to an account must.
 func TestOnlyChangesToSourcesRebuildProviders(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -458,9 +454,7 @@ func TestServicesFollowTheirOrder(t *testing.T) {
 
 // A segmented choice posts its value in its id, and that sets the value.
 func TestSegmentedChoicesSetTheirValue(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -477,9 +471,7 @@ func TestSegmentedChoicesSetTheirValue(t *testing.T) {
 // Picking periods by hand is only possible once automatic is off, and the
 // last period picked says why it cannot be cleared.
 func TestPeriodRowsExplainWhatTheyCannotDo(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	a := recordedApp(t)
 	rows := map[string]webui.Row{}
 	for _, row := range allRows(a.settingsPage()) {
@@ -563,8 +555,7 @@ func TestStatusCardsCoverEveryAccount(t *testing.T) {
 // a path is checked against the disk before it becomes an account.
 func TestAccountsAreFoundAndChecked(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, dir)
 	t.Setenv("CODEX_HOME", "")
 	for _, sub := range []string{".codex/sessions", ".codex-work/sessions", ".codex-empty"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
@@ -680,9 +671,7 @@ func TestClearingHistoryEmptiesTheCharts(t *testing.T) {
 
 // The appearance tab shows the icon in both themes and can undo a palette.
 func TestAppearanceTabPreviewsAndResets(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	a := recordedApp(t)
 	previews := 0
 	page := a.settingsPage()

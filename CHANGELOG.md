@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 — 2026-12-28
+
+- On Windows, left-click the battery to open Quick view next to the tray. Click outside it or press Esc to dismiss it.
+- Choose **Pin** to keep the widget above other windows. Move or resize it and usagebat remembers its position and size the next time you open it.
+- Both views use WebView2 inside usagebat on Windows. If WebView2 cannot start, the view opens in the default browser without pinning. Settings and the dashboard still open in your browser.
+
 ## 0.10.0 — 2026-12-26
 
 - Choose **Restart** above **Quit** in the tray menu on macOS or Windows to relaunch usagebat.

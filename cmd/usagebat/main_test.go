@@ -18,6 +18,15 @@ import (
 	"github.com/yutat23/usagebat/internal/webui"
 )
 
+// Tests that save settings or readings must redirect both the configuration
+// directory and the home directory. Windows uses APPDATA and USERPROFILE.
+func setTestHome(t *testing.T, dir string) {
+	t.Helper()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA"} {
+		t.Setenv(key, dir)
+	}
+}
+
 func TestDisplayCellsUseShortestLimitPerService(t *testing.T) {
 	cfg := config.Default()
 	snap := &model.Snapshot{Sources: []model.SourceStatus{
@@ -395,9 +404,7 @@ func (p *countingProvider) counts() (collects, live int) {
 // Refresh exists because somebody doubts the number on screen, so it has to go
 // past whatever each provider has cached. The scheduled refreshes stay cheap.
 func TestRefreshAsksProvidersForLiveFigures(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -515,9 +522,7 @@ func (s *slowProvider) Collect(now time.Time) model.SourceStatus {
 // Collection can block for tens of seconds. The menu must stay responsive
 // while it does: a Quit that waits for a hung subprocess reads as a hang.
 func TestMenuRespondsWhileARefreshIsStuck(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -565,9 +570,7 @@ func TestMenuRespondsWhileARefreshIsStuck(t *testing.T) {
 // after which the click writes — and saves — the config the app has already
 // thrown away, silently reverting the hand edit that triggered the reload.
 func TestClickCannotInterleaveWithAConfigReload(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	setTestHome(t, t.TempDir())
 	stale, err := config.Load()
 	if err != nil {
 		t.Fatal(err)

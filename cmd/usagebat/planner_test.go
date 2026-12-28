@@ -24,9 +24,7 @@ import (
 func plannerFixture(t *testing.T) *app {
 	t.Helper()
 	dir := t.TempDir()
-	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
-		t.Setenv(k, dir)
-	}
+	setTestHome(t, dir)
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
