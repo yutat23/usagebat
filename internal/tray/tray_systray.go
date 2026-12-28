@@ -52,6 +52,8 @@ func (b *systrayBackend) Run(onReady func(), onClick func(id string)) error {
 	b.onReady, b.onClick = onReady, onClick
 	b.mu.Unlock()
 
+	closePanels := preparePanels()
+	defer closePanels()
 	systray.SetOnTapped(func() { go onClick("popup") })
 	systray.Run(func() {
 		b.mu.Lock()

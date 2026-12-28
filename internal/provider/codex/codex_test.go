@@ -161,6 +161,7 @@ func TestEachHomeStaysItsOwnSource(t *testing.T) {
 func TestTildeProfilesResolveAsSeparateAccounts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	reset := time.Now().Add(time.Hour).Unix()
 	for _, name := range []string{".codex-w", ".codex-p"} {
 		writeRollout(t, filepath.Join(home, name), "2026-08-06", "rollout.jsonl",

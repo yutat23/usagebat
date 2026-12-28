@@ -4,7 +4,6 @@
   const mode = location.pathname.split('/').pop(),
     dashboard = mode === 'dashboard',
     widget = mode === 'widget';
-  if (/^#[a-f0-9]{16}$/.test(location.hash)) document.title = 'usagebat ' + location.hash.slice(1);
   document.body.className = mode;
   let data,
     tab = 'now',
@@ -220,7 +219,9 @@
         .catch(() => {}); // The current reading and forecast still work offline.
   }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && anchor) closePace(true);
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (anchor) closePace(true);
+    else if (mode === 'popup' && window.chrome?.webview) window.close();
   });
   document.addEventListener('pointerdown', (e) => {
     if (anchor && !panel.contains(e.target) && !e.target.closest('[data-pace]')) closePace();

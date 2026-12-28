@@ -41,9 +41,13 @@ usagebatは、Claude Code・Codex・Cursor・Antigravity（Gemini）の残り利
 - OS言語への自動追従、英語固定、日本語固定に対応
 - ログイン時の自動起動とClaude Code／Codexの複数プロファイルに対応
 
-## 0.10.0 の使い方
+## 0.11.0 の使い方
 
-電池を左クリックすると**クイック表示**が開きます。週間枠のリセット日時は曜日・時刻・残り時間とともに表示します。一覧と固定表示では、アカウントを切り替えずに比較できます。日時は端末の現地時間で、サービスが時刻を返さない場合は「時刻不明」と表示します。「固定表示」で最前面に置き、「ダッシュボード」で分析できます。macOSでは専用ウィンドウを、WindowsではEdgeのアプリウィンドウを使います。Edgeが見つからない場合は既定のブラウザで開き、最前面には固定しません。
+電池を左クリックすると**クイック表示**が開きます。週間枠のリセット日時は曜日・時刻・残り時間とともに表示します。一覧と固定表示では、アカウントを切り替えずに比較できます。日時は端末の現地時間で、サービスが時刻を返さない場合は「時刻不明」と表示します。「固定表示」で最前面に置き、「ダッシュボード」で分析できます。
+
+macOSとWindowsでは、クイック表示と固定表示がusagebatの専用ウィンドウで開きます。固定表示は移動やサイズ変更ができ、次回も位置と大きさを復元します。Windowsのクイック表示はトレイの近くに開き、外側をクリックするかEscキーで閉じられます。WebView2を起動できない場合は既定のブラウザで開き、最前面には固定しません。
+
+Windowsでの表示例は[クイック表示](assets/quick-view-windows-ja.png)と[固定表示](assets/widget-windows-ja.png)をご覧ください。
 
 5時間・週間バーの縦線は、枠を時間で均等に使った場合の残量です。緑が線を超えた分は余裕、斜線は目安を先に使った分です。バーをクリックすると、使用量の実測と予想が開きます。再クリック、枠外のクリック、Escで閉じます。ダッシュボードの「履歴・レポート」でも確認できます。
 
@@ -75,9 +79,9 @@ usagebatは、Claude Code・Codex・Cursor・Antigravity（Gemini）の残り利
 
 | 環境 | ファイル |
 |---|---|
-| macOS（Apple Silicon / Intel） | `usagebat_0.10.0_macOS_universal.zip` |
-| Windows Intel / AMD | `usagebat_0.10.0_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.10.0_windows_arm64.zip` |
+| macOS（Apple Silicon / Intel） | `usagebat_0.11.0_macOS_universal.zip` |
+| Windows Intel / AMD | `usagebat_0.11.0_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.11.0_windows_arm64.zip` |
 
 Claude Code・Codex・Cursor CLI（`agent login`）・[Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli)（`agy`）のいずれかがインストールされ、ログイン済みである必要があります。
 

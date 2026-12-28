@@ -4,7 +4,7 @@ set -eu
 version=${1:-}
 case "$version" in
   ''|*[!0-9.]*|.*|*.)
-    echo "usage: $0 VERSION (for example: 0.10.0)" >&2
+    echo "usage: $0 VERSION (for example: 0.11.0)" >&2
     exit 2
     ;;
 esac
@@ -51,6 +51,21 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOCACHE="$cache_dir" \
   go build -ldflags "-H windowsgui $version_flag" \
   -o "$stage/usagebat.exe" ./cmd/usagebat
 cp LICENSE "$stage/LICENSE.txt"
+# Include the licenses of the Windows dependencies, including the Go
+# WebView2 loader, while keeping the Windows archive self-contained.
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOCACHE="$cache_dir" \
+  go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
+  ./cmd/usagebat > "$stage/windows-deps"
+LC_ALL=C sort -u "$stage/windows-deps" > "$stage/windows-modules"
+while read -r name dir; do
+  [ -n "$name" ] || continue
+  printf '\n\n%s\n\n' "$name"
+  cat "$dir/LICENSE"
+  if [ "$name" = github.com/wailsapp/go-webview2 ]; then
+    printf '\n\n%s/webviewloader\n\n' "$name"
+    cat "$dir/webviewloader/LICENSE"
+  fi
+done < "$stage/windows-modules" >> "$stage/LICENSE.txt"
 (cd "$stage" && zip -q -j \
   "$release_dir/usagebat_${version}_windows_amd64.zip" usagebat.exe LICENSE.txt)
 

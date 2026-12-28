@@ -69,10 +69,7 @@ func TestTheAppAnswersWithItsReadings(t *testing.T) {
 // Without the app, a recent report on disk is returned as it is, without
 // reading any service.
 func TestARecentReportIsReadFromTheFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
-	t.Setenv("APPDATA", dir)
+	setTestHome(t, t.TempDir())
 	path, err := status.FilePath()
 	if err != nil {
 		t.Fatal(err)
@@ -105,9 +102,7 @@ func TestTheCommandAsksTheRunningApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("HOME", home)
-	t.Setenv("APPDATA", home)
+	setTestHome(t, home)
 	socket, err := status.SocketPath()
 	if err != nil {
 		t.Fatal(err)
