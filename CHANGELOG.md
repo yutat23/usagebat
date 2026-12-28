@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 — 2026-12-28
+
+- On macOS, Quick view now fits its height to the content instead of leaving empty space below the footer. Longer content still scrolls.
+
 ## 0.11.0 — 2026-12-28
 
 - On Windows, left-click the battery to open Quick view next to the tray. Click outside it or press Esc to dismiss it.
