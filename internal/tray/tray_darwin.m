@@ -5,7 +5,7 @@
 #include "tray_darwin.h"
 #include "_cgo_export.h"
 
-@interface UBDelegate : NSObject <NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate>
+@interface UBDelegate : NSObject <NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, WKScriptMessageHandler>
 @property(strong) NSStatusItem *item;
 @property(strong) NSMenu *menu;
 @property(strong) NSPopover *popup;
@@ -13,6 +13,12 @@
 @end
 
 static UBDelegate *gDelegate = nil;
+
+// Quick view follows its content between these heights. The lower bound keeps
+// the forecast panel usable; taller content scrolls.
+static const CGFloat kPopupWidth = 404, kPopupMinHeight = 240, kPopupMaxHeight = 605;
+// Reopen at the last height so the popover does not visibly shrink each time.
+static CGFloat gPopupHeight = kPopupMaxHeight;
 
 @implementation UBDelegate
 
@@ -55,6 +61,16 @@ static UBDelegate *gDelegate = nil;
   if (note.object == self.popup) self.popup = nil;
 }
 
+- (void)userContentController:(WKUserContentController *)controller
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+  if (!self.popup || message.webView != self.popup.contentViewController.view ||
+      ![message.body isKindOfClass:[NSNumber class]]) return;
+  CGFloat height = MAX(kPopupMinHeight, MIN(kPopupMaxHeight, ceil([message.body doubleValue])));
+  if (height == self.popup.contentSize.height) return;
+  gPopupHeight = height;
+  self.popup.contentSize = NSMakeSize(kPopupWidth, height);
+}
+
 - (void)windowWillClose:(NSNotification *)note {
   if (note.object == self.widget) self.widget = nil;
 }
@@ -78,10 +94,11 @@ void ubOpenPanel(const char *url, int widget) {
       return;
     }
     if (!widget && gDelegate.popup.shown) return;
-    NSSize size = widget ? NSMakeSize(350, 385) : NSMakeSize(404, 605);
+    NSSize size = widget ? NSMakeSize(350, 385) : NSMakeSize(kPopupWidth, gPopupHeight);
     NSRect frame = NSMakeRect(0, 0, size.width, size.height);
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    if (!widget) [config.userContentController addScriptMessageHandler:gDelegate name:@"height"];
     WKWebView *view = [[WKWebView alloc] initWithFrame:frame configuration:config];
     [view loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:target]]];
     if (widget) {

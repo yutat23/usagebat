@@ -675,6 +675,12 @@
       { duration: 540, easing: 'ease-in-out' },
     );
   }
+  // The macOS popover fits its height to the page. Other hosts have no handler.
+  const fit = window.webkit?.messageHandlers?.height;
+  function reportHeight() {
+    if (data) fit.postMessage($('main').getBoundingClientRect().height);
+  }
+  if (fit && mode === 'popup') new ResizeObserver(reportHeight).observe($('main'));
   $('#bat').onclick = () => react(false);
   function draw() {
     closePace();

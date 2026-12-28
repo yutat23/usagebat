@@ -42,7 +42,7 @@ See sample settings in Japanese for [macOS](assets/icon-macos-ja.png), [one Wind
 - Notifies once at 7 days and 24 hours before a banked reset expires
 - Follows the OS language or can be fixed to English or Japanese
 
-## Planning a session in 0.11.0
+## Planning a session in 0.11.1
 
 Left-click the battery for a quick view. Weekly reset dates, weekdays, local times and countdowns appear beside each account. A missing deadline stays unknown. Choose an account, pin the floating widget or open the dashboard.
 
@@ -69,9 +69,9 @@ Download the ZIP for your computer from [GitHub Releases](https://github.com/yut
 
 | Platform | Release file |
 |---|---|
-| macOS, Apple Silicon or Intel | `usagebat_0.11.0_macOS_universal.zip` |
-| Windows on an Intel or AMD processor | `usagebat_0.11.0_windows_amd64.zip` |
-| Windows on ARM | `usagebat_0.11.0_windows_arm64.zip` |
+| macOS, Apple Silicon or Intel | `usagebat_0.11.1_macOS_universal.zip` |
+| Windows on an Intel or AMD processor | `usagebat_0.11.1_windows_amd64.zip` |
+| Windows on ARM | `usagebat_0.11.1_windows_arm64.zip` |
 
 Most Windows computers need the `amd64` build. Use `arm64` only for a Windows on ARM device.
 
@@ -88,7 +88,7 @@ At least one supported CLI must be installed and signed in:
 2. Move `usagebat.app` to `/Applications`.
 3. Open it. usagebat has no Dock icon; look for its battery in the menu bar.
 
-The v0.11.0 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
+The v0.11.1 build is not notarized. If macOS blocks the first launch, Control-click the app, choose **Open**, then confirm. Move the app before enabling automatic startup so the saved path stays valid.
 
 ### Windows
 
@@ -96,7 +96,7 @@ The v0.11.0 build is not notarized. If macOS blocks the first launch, Control-cl
 2. Run `usagebat.exe`.
 3. Look for its battery in the system tray. It may initially be inside the hidden-icons menu.
 
-The v0.11.0 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
+The v0.11.1 executable is not code-signed, so Microsoft Defender SmartScreen may show a warning. Choose **More info** and **Run anyway** only if you downloaded it from this repository's release page.
 
 ## Using the tray menu
 
@@ -218,7 +218,7 @@ usagebat status --refresh       # read every service again first
 ```
 
 ```text
-usagebat 0.11.0 · as of 2026-12-28 16:20 +09:00 (just now)
+usagebat 0.11.1 · as of 2026-12-28 16:20 +09:00 (just now)
 
 Claude Code [claude-code]
   5h       100% left
