@@ -675,10 +675,14 @@
       { duration: 540, easing: 'ease-in-out' },
     );
   }
-  // The macOS popover fits its height to the page. Other hosts have no handler.
-  const fit = window.webkit?.messageHandlers?.height;
+  // Native panels fit their height to the page: macOS takes points, Windows
+  // whole device pixels. A browser window has neither host.
+  const mac = window.webkit?.messageHandlers?.height,
+    fit = mac || window.chrome?.webview;
   function reportHeight() {
-    if (data) fit.postMessage($('main').getBoundingClientRect().height);
+    if (!data) return;
+    const height = $('main').getBoundingClientRect().height;
+    fit.postMessage(mac ? height : Math.ceil(height * devicePixelRatio));
   }
   if (fit && mode === 'popup') new ResizeObserver(reportHeight).observe($('main'));
   $('#bat').onclick = () => react(false);
